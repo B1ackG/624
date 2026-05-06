@@ -179,7 +179,7 @@ void MainWindow::loadPollingRuntimeSettings()
     settings.endGroup();
 
     settings.beginGroup("Network");
-    m_agvHost = settings.value("agv_host", "192.168.1.88").toString();
+    m_agvHost = settings.value("agv_host", "192.168.0.88").toString();
     m_agvPort = static_cast<quint16>(settings.value("agv_port", 502).toUInt());
     settings.endGroup();
 
@@ -6368,7 +6368,7 @@ void MainWindow::onSteeringModeChanged(SteeringMode mode, int modbusValue)
         return;
     }
 
-    // 向192.168.1.88的2地址写入对应值
+    // 向192.168.0.88的2地址写入对应值
     writeToAGVDevice(2, modbusValue);
 
     QLabel *steeringLabel = ui && ui->statusBar ? ui->statusBar->findChild<QLabel*>("statusBarSteeringLabel") : nullptr;

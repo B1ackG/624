@@ -151,7 +151,7 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
     int mainCheckPort = 502;
     QSettings networkSettings("config.ini", QSettings::IniFormat);
     networkSettings.beginGroup("Network");
-    QString agvCheckIp = networkSettings.value("agv_host", "192.168.1.88").toString();
+    QString agvCheckIp = networkSettings.value("agv_host", "192.168.0.88").toString();
     int agvCheckPort = networkSettings.value("agv_port", 502).toInt();
     networkSettings.endGroup();
     agvCheckPort = qBound(1, agvCheckPort, 65535);

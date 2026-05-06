@@ -3,6 +3,8 @@
 #include <QDebug>
 #include <QDateTime>
 #include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QMetaObject>
 
 namespace {
@@ -17,12 +19,70 @@ bool resolveRequiredSymbol(QLibrary &library, const char *name, Func &target, QS
     return true;
 }
 
+QStringList dedupedBackendCandidates(const QStringList &candidates)
+{
+    QStringList filtered;
+    for (const QString &item : candidates) {
+        const QString path = item.trimmed();
+        if (path.isEmpty() || filtered.contains(path)) {
+            continue;
+        }
+        filtered.append(path);
+    }
+    return filtered;
+}
+
+QStringList collectBackendCandidates()
+{
+    QStringList candidates;
+
+    const QString agvEnvPath = qEnvironmentVariable("AGV_MODBUS_BACKEND_LIB").trimmed();
+    if (!agvEnvPath.isEmpty()) {
+        candidates.append(agvEnvPath);
+    }
+
+    const QString sharedEnvPath = qEnvironmentVariable("MODBUS_BACKEND_LIB").trimmed();
+    if (!sharedEnvPath.isEmpty()) {
+        candidates.append(sharedEnvPath);
+    }
+
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QString cwd = QDir::currentPath();
+    const QStringList libNames = {
+        "libmodbus_backend.so",
+        "modbus_backend.dll",
+        "libmodbus_backend.dylib"
+    };
+
+    const QStringList searchDirs = {
+        appDir,
+        QDir(appDir).absoluteFilePath("build"),
+        QDir(appDir).absoluteFilePath("../"),
+        QDir(appDir).absoluteFilePath("../lib"),
+        cwd,
+        QDir(cwd).absoluteFilePath("build"),
+        QDir(cwd).absoluteFilePath("build/RK3562J_ARM-Release"),
+        QDir(cwd).absoluteFilePath("build/Qt_5_15_13_qt5-Release")
+    };
+
+    for (const QString &dir : searchDirs) {
+        for (const QString &libName : libNames) {
+            const QString candidatePath = QDir(dir).absoluteFilePath(libName);
+            if (QFileInfo::exists(candidatePath)) {
+                candidates.append(candidatePath);
+            }
+        }
+    }
+
+    return dedupedBackendCandidates(candidates);
+}
+
 } // namespace
 
 AGVModbusManager::AGVModbusManager(QObject *parent)
     : QObject(parent)
     , m_networkThread(nullptr)
-    , m_host("192.168.1.88")
+    , m_host("192.168.0.88")
     , m_port(502)
     , m_autoReconnect(true)
     , m_reconnectInterval(5000)
@@ -100,58 +160,69 @@ bool AGVModbusManager::ensureDynamicBackendLoaded()
     }
     m_dynamicBackendLoadAttempted = true;
 
-    // 兼容主链路变量名，同时支持 AGV 专用覆盖
-    m_dynamicBackendPath = qEnvironmentVariable("AGV_MODBUS_BACKEND_LIB").trimmed();
-    if (m_dynamicBackendPath.isEmpty()) {
-        m_dynamicBackendPath = qEnvironmentVariable("MODBUS_BACKEND_LIB").trimmed();
-    }
-    if (m_dynamicBackendPath.isEmpty()) {
+    const QStringList candidates = collectBackendCandidates();
+    if (candidates.isEmpty()) {
+        m_lastDynamicBackendError =
+            QStringLiteral("未找到AGV动态库，未设置AGV_MODBUS_BACKEND_LIB/MODBUS_BACKEND_LIB，且常见目录不存在 libmodbus_backend.*");
         return false;
     }
 
-    m_dynamicBackendLibrary.setFileName(m_dynamicBackendPath);
-    if (!m_dynamicBackendLibrary.load()) {
-        m_lastDynamicBackendError = QStringLiteral("加载AGV动态库失败: %1")
-                                        .arg(m_dynamicBackendLibrary.errorString());
-        qWarning() << m_lastDynamicBackendError << "路径:" << m_dynamicBackendPath;
-        return false;
-    }
-
-    if (!resolveRequiredSymbol(m_dynamicBackendLibrary, "modbus_backend_create", m_backendCreate,
-                               m_lastDynamicBackendError)
-        || !resolveRequiredSymbol(m_dynamicBackendLibrary, "modbus_backend_destroy", m_backendDestroy,
-                                  m_lastDynamicBackendError)
-        || !resolveRequiredSymbol(m_dynamicBackendLibrary, "modbus_backend_connect", m_backendConnect,
-                                  m_lastDynamicBackendError)
-        || !resolveRequiredSymbol(m_dynamicBackendLibrary, "modbus_backend_disconnect", m_backendDisconnect,
-                                  m_lastDynamicBackendError)
-        || !resolveRequiredSymbol(m_dynamicBackendLibrary, "modbus_backend_is_connected", m_backendIsConnected,
-                                  m_lastDynamicBackendError)
-        || !resolveRequiredSymbol(m_dynamicBackendLibrary, "modbus_backend_read_holding_registers",
-                                  m_backendReadHolding, m_lastDynamicBackendError)
-        || !resolveRequiredSymbol(m_dynamicBackendLibrary, "modbus_backend_write_single_register",
-                                  m_backendWriteSingle, m_lastDynamicBackendError)) {
-        qWarning() << m_lastDynamicBackendError;
+    QStringList loadErrors;
+    for (const QString &candidatePath : candidates) {
         unloadDynamicBackend();
-        return false;
+        m_dynamicBackendPath = candidatePath;
+        m_dynamicBackendLibrary.setFileName(candidatePath);
+        if (!m_dynamicBackendLibrary.load()) {
+            loadErrors.append(QStringLiteral("%1 => %2")
+                                  .arg(candidatePath, m_dynamicBackendLibrary.errorString()));
+            continue;
+        }
+
+        if (!resolveRequiredSymbol(m_dynamicBackendLibrary, "modbus_backend_create", m_backendCreate,
+                                   m_lastDynamicBackendError)
+            || !resolveRequiredSymbol(m_dynamicBackendLibrary, "modbus_backend_destroy", m_backendDestroy,
+                                      m_lastDynamicBackendError)
+            || !resolveRequiredSymbol(m_dynamicBackendLibrary, "modbus_backend_connect", m_backendConnect,
+                                      m_lastDynamicBackendError)
+            || !resolveRequiredSymbol(m_dynamicBackendLibrary, "modbus_backend_disconnect", m_backendDisconnect,
+                                      m_lastDynamicBackendError)
+            || !resolveRequiredSymbol(m_dynamicBackendLibrary, "modbus_backend_is_connected", m_backendIsConnected,
+                                      m_lastDynamicBackendError)
+            || !resolveRequiredSymbol(m_dynamicBackendLibrary, "modbus_backend_read_holding_registers",
+                                      m_backendReadHolding, m_lastDynamicBackendError)
+            || !resolveRequiredSymbol(m_dynamicBackendLibrary, "modbus_backend_write_single_register",
+                                      m_backendWriteSingle, m_lastDynamicBackendError)) {
+            loadErrors.append(QStringLiteral("%1 => %2").arg(candidatePath, m_lastDynamicBackendError));
+            continue;
+        }
+
+        m_backendReadInput = reinterpret_cast<MbReadRegistersFn>(
+            m_dynamicBackendLibrary.resolve("modbus_backend_read_input_registers"));
+        m_backendWriteMultiple = reinterpret_cast<MbWriteMultipleFn>(
+            m_dynamicBackendLibrary.resolve("modbus_backend_write_multiple_registers"));
+
+        m_dynamicBackendHandle = m_backendCreate ? m_backendCreate() : nullptr;
+        if (!m_dynamicBackendHandle) {
+            m_lastDynamicBackendError = QStringLiteral("AGV动态库创建 backend 句柄失败");
+            loadErrors.append(QStringLiteral("%1 => %2").arg(candidatePath, m_lastDynamicBackendError));
+            continue;
+        }
+
+        m_useDynamicBackend = true;
+        qInfo() << "AGV Modbus 动态库后端已启用:" << m_dynamicBackendPath;
+        return true;
     }
 
-    m_backendReadInput = reinterpret_cast<MbReadRegistersFn>(
-        m_dynamicBackendLibrary.resolve("modbus_backend_read_input_registers"));
-    m_backendWriteMultiple = reinterpret_cast<MbWriteMultipleFn>(
-        m_dynamicBackendLibrary.resolve("modbus_backend_write_multiple_registers"));
-
-    m_dynamicBackendHandle = m_backendCreate ? m_backendCreate() : nullptr;
-    if (!m_dynamicBackendHandle) {
-        m_lastDynamicBackendError = QStringLiteral("AGV动态库创建 backend 句柄失败");
+    unloadDynamicBackend();
+    m_lastDynamicBackendError = QStringLiteral("AGV动态库加载失败，已尝试路径: %1")
+                                    .arg(candidates.join("; "));
+    if (!loadErrors.isEmpty()) {
         qWarning() << m_lastDynamicBackendError;
-        unloadDynamicBackend();
-        return false;
+        for (const QString &err : loadErrors) {
+            qWarning() << "  " << err;
+        }
     }
-
-    m_useDynamicBackend = true;
-    qInfo() << "AGV Modbus 动态库后端已启用:" << m_dynamicBackendPath;
-    return true;
+    return false;
 }
 
 void AGVModbusManager::unloadDynamicBackend()
@@ -195,7 +266,10 @@ bool AGVModbusManager::connectToDevice(const QString &host, quint16 port)
     m_port = port;
 
     if (!ensureDynamicBackendLoaded()) {
-        const QString err = QStringLiteral("未加载AGV Modbus官方动态库，请设置MODBUS_BACKEND_LIB或AGV_MODBUS_BACKEND_LIB");
+        QString err = QStringLiteral("未加载AGV Modbus官方动态库，请设置MODBUS_BACKEND_LIB或AGV_MODBUS_BACKEND_LIB");
+        if (!m_lastDynamicBackendError.isEmpty()) {
+            err += QStringLiteral("；详情: ") + m_lastDynamicBackendError;
+        }
         m_lastSocketError = err;
         qWarning() << err;
         emit errorOccurred(err);

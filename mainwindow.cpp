@@ -33,7 +33,6 @@ Q_LOGGING_CATEGORY(lcMainWindow, "app.mainwindow")
 #include <QVBoxLayout>
 #include <QLabel>
 #include <QtMath>
-#include <array>
 #include <fcntl.h>
 #include <unistd.h>
 #include <cerrno>
@@ -91,28 +90,6 @@ void applyTransparentQuickWidgetBackground(QQuickWidget *widget)
     if (widget->quickWindow()) {
         widget->quickWindow()->setColor(panelBlue);
     }
-}
-
-std::array<quint16, 4> doubleToRegistersGHEFCDAB(double value)
-{
-    quint64 raw = 0;
-    memcpy(&raw, &value, sizeof(double));
-
-    const quint8 A = static_cast<quint8>((raw >> 56) & 0xFF);
-    const quint8 B = static_cast<quint8>((raw >> 48) & 0xFF);
-    const quint8 C = static_cast<quint8>((raw >> 40) & 0xFF);
-    const quint8 D = static_cast<quint8>((raw >> 32) & 0xFF);
-    const quint8 E = static_cast<quint8>((raw >> 24) & 0xFF);
-    const quint8 F = static_cast<quint8>((raw >> 16) & 0xFF);
-    const quint8 G = static_cast<quint8>((raw >> 8) & 0xFF);
-    const quint8 H = static_cast<quint8>(raw & 0xFF);
-
-    return {
-        static_cast<quint16>((static_cast<quint16>(G) << 8) | H),
-        static_cast<quint16>((static_cast<quint16>(E) << 8) | F),
-        static_cast<quint16>((static_cast<quint16>(C) << 8) | D),
-        static_cast<quint16>((static_cast<quint16>(A) << 8) | B)
-    };
 }
 }
 
@@ -3046,7 +3023,6 @@ void MainWindow::handleMatrixKeyAction(int keyNumber, bool pressed)
 
                 const int targetCode = axisIndex + 1; // 轴1~4 -> 1~4
                 writeToMainDevice(500, targetCode);
-                writeStepValueDoubleToMainDevice(stepValue);
 
                 auto stagedWrite514 = [this, seq]() {
                     if (seq != m_robotExternalWriteSeq) {
@@ -3055,7 +3031,6 @@ void MainWindow::handleMatrixKeyAction(int keyNumber, bool pressed)
                     writeToMainDevice(514, 1);
                 };
 
-                // 先给502~505留出采样窗口，再触发514，降低“值未落稳就触发”的概率。
                 QTimer::singleShot(35, this, stagedWrite514);
                 QTimer::singleShot(90, this, stagedWrite514);
                 QTimer::singleShot(150, this, stagedWrite514);
@@ -3228,36 +3203,40 @@ void MainWindow::handleAGVKeyAction(int keyNumber, bool pressed)
         }
     }
 
-    const bool stepOrJointHome = (m_stepModeEnabled || m_isJointMode);
-    if (stepOrJointHome) {
+    if (m_stepModeEnabled) {
+        if (!pressed) {
+            return;
+        }
+
         if (!m_stepValueEdit) {
-            if (pressed) {
-                qCDebug(lcMainWindow) << "首页○9(步进/关节)：未找到 lineEdit_StepValue，跳过寄存器5写入";
-            }
-            writeAGVRegisterBits(0,
-                                 { qMakePair(5, pressed) },
-                                 pressed ? QStringLiteral("○9按下：寄存器0 bit5=1")
-                                         : QStringLiteral("○9释放：寄存器0 bit5=0"));
+            qCDebug(lcMainWindow) << "首页○9(步进)：未找到 lineEdit_StepValue，仅写 bit4/bit5";
+            writeAGVRegisterBits(0, { qMakePair(4, true) }, QStringLiteral("○9步进按下(1)：寄存器0 bit4=1"));
+            writeAGVRegisterBits(0, { qMakePair(5, true) }, QStringLiteral("○9步进按下(3)：寄存器0 bit5=1"));
             appendAgvExternalKeyRecord(keyNumber, pressed);
             return;
         }
 
-        if (pressed) {
-            bool ok = false;
-            const double raw = m_stepValueEdit->text().trimmed().toDouble(&ok);
-            if (!ok) {
-                qCDebug(lcMainWindow) << "首页○9(步进/关节)：步进值无效" << m_stepValueEdit->text();
-                return;
-            }
-            int stepInt = static_cast<int>(raw);
-            stepInt = -stepInt;
-            writeToAGVDevice(5, stepInt);
+        bool ok = false;
+        const double raw = m_stepValueEdit->text().trimmed().toDouble(&ok);
+        if (!ok) {
+            qCDebug(lcMainWindow) << "首页○9(步进)：步进值无效" << m_stepValueEdit->text();
+            return;
         }
+        int stepInt = static_cast<int>(raw);
+        stepInt = -stepInt;
 
+        writeAGVRegisterBits(0, { qMakePair(4, true) }, QStringLiteral("○9步进按下(1)：寄存器0 bit4=1"));
+        writeToAGVDevice(5, stepInt);
+        writeAGVRegisterBits(0, { qMakePair(5, true) }, QStringLiteral("○9步进按下(3)：寄存器0 bit5=1"));
+        appendAgvExternalKeyRecord(keyNumber, pressed);
+        return;
+    }
+
+    if (m_isJointMode) {
         writeAGVRegisterBits(0,
-                             { qMakePair(5, pressed) },
-                             pressed ? QStringLiteral("○9按下：寄存器0 bit5=1")
-                                     : QStringLiteral("○9释放：寄存器0 bit5=0"));
+                             { qMakePair(3, pressed) },
+                             pressed ? QStringLiteral("○9点动按下：寄存器0 bit3=1")
+                                     : QStringLiteral("○9点动释放：寄存器0 bit3=0"));
         appendAgvExternalKeyRecord(keyNumber, pressed);
         return;
     }
@@ -6281,35 +6260,39 @@ void MainWindow::handleAGVKey2Action(int keyNumber, bool pressed)
         }
     }
 
-    const bool stepOrJointHome = (m_stepModeEnabled || m_isJointMode);
-    if (stepOrJointHome) {
+    if (m_stepModeEnabled) {
+        if (!pressed) {
+            return;
+        }
+
         if (!m_stepValueEdit) {
-            if (pressed) {
-                qCDebug(lcMainWindow) << "首页○10(步进/关节)：未找到 lineEdit_StepValue，跳过寄存器5写入";
-            }
-            writeAGVRegisterBits(0,
-                                 { qMakePair(5, pressed) },
-                                 pressed ? QStringLiteral("○10按下：寄存器0 bit5=1")
-                                         : QStringLiteral("○10释放：寄存器0 bit5=0"));
+            qCDebug(lcMainWindow) << "首页○10(步进)：未找到 lineEdit_StepValue，仅写 bit4/bit5";
+            writeAGVRegisterBits(0, { qMakePair(4, true) }, QStringLiteral("○10步进按下(1)：寄存器0 bit4=1"));
+            writeAGVRegisterBits(0, { qMakePair(5, true) }, QStringLiteral("○10步进按下(3)：寄存器0 bit5=1"));
             appendAgvExternalKeyRecord(keyNumber, pressed);
             return;
         }
 
-        if (pressed) {
-            bool ok = false;
-            const double raw = m_stepValueEdit->text().trimmed().toDouble(&ok);
-            if (!ok) {
-                qCDebug(lcMainWindow) << "首页○10(步进/关节)：步进值无效" << m_stepValueEdit->text();
-                return;
-            }
-            const int stepInt = static_cast<int>(raw);
-            writeToAGVDevice(5, stepInt);
+        bool ok = false;
+        const double raw = m_stepValueEdit->text().trimmed().toDouble(&ok);
+        if (!ok) {
+            qCDebug(lcMainWindow) << "首页○10(步进)：步进值无效" << m_stepValueEdit->text();
+            return;
         }
+        const int stepInt = static_cast<int>(raw);
 
+        writeAGVRegisterBits(0, { qMakePair(4, true) }, QStringLiteral("○10步进按下(1)：寄存器0 bit4=1"));
+        writeToAGVDevice(5, stepInt);
+        writeAGVRegisterBits(0, { qMakePair(5, true) }, QStringLiteral("○10步进按下(3)：寄存器0 bit5=1"));
+        appendAgvExternalKeyRecord(keyNumber, pressed);
+        return;
+    }
+
+    if (m_isJointMode) {
         writeAGVRegisterBits(0,
-                             { qMakePair(5, pressed) },
-                             pressed ? QStringLiteral("○10按下：寄存器0 bit5=1")
-                                     : QStringLiteral("○10释放：寄存器0 bit5=0"));
+                             { qMakePair(2, pressed) },
+                             pressed ? QStringLiteral("○10点动按下：寄存器0 bit2=1")
+                                     : QStringLiteral("○10点动释放：寄存器0 bit2=0"));
         appendAgvExternalKeyRecord(keyNumber, pressed);
         return;
     }
@@ -7854,18 +7837,10 @@ void MainWindow::setupStepMoveControl()
             else if (n == "btnStepTargetAgv") targetCode = 5;
 
             if (n == "btnStepTargetAgv") {
-                writeAGVRegisterBits(0,
-                                     { qMakePair(4, true) },
-                                     QStringLiteral("步进目标AGV：192.168.0.131 寄存器0 bit4=1"));
-                ui->statusBar->showMessage(
-                    QStringLiteral("步进目标切换：%1 (AGV 寄存器0 bit4=1)").arg(btn->text()),
-                    1500);
+                ui->statusBar->showMessage(QStringLiteral("步进目标切换：%1").arg(btn->text()), 1500);
                 return;
             }
 
-            writeAGVRegisterBits(0,
-                                 { qMakePair(4, false) },
-                                 QStringLiteral("步进目标非AGV：寄存器0 bit4=0"));
             writeToMainDevice(500, targetCode);
             ui->statusBar->showMessage(QString("步进目标切换：%1 (500=%2)")
                                            .arg(btn->text()).arg(targetCode), 1500);
@@ -8048,19 +8023,6 @@ void MainWindow::setupStepMoveLineEdits()
         m_stepValueEdit->setValidator(validator);
         m_stepValueEdit->setPlaceholderText("...");
 
-        connect(m_stepValueEdit, &QLineEdit::textChanged, this,
-                [this](const QString &text) {
-            if (text.isEmpty()) {
-                return;
-            }
-            bool ok = false;
-            const double value = text.toDouble(&ok);
-            if (!ok) {
-                return;
-            }
-            writeStepValueDoubleToMainDevice(value);
-        }, Qt::UniqueConnection);
-
         qCDebug(lcMainWindow) << "统一步进值输入框初始化完成";
         return;
     }
@@ -8158,48 +8120,10 @@ void MainWindow::onJ4MoveStepChanged(const QString &text)
     }
 }
 
-void MainWindow::writeStepValueDoubleToMainDevice(double value)
-{
-    const auto regs = doubleToRegistersGHEFCDAB(value);
-
-    QVector<quint16> values;
-    values.reserve(4);
-    values << regs[0] << regs[1] << regs[2] << regs[3];
-
-    const bool batchOk = MainDeviceModbusApi::writeRegisters(m_modbusManager, 502, values);
-    if (!batchOk) {
-        // 兼容回退：若批量写失败，则保持原有逐寄存器写行为。
-        writeToMainDevice(502, static_cast<int>(regs[0]));
-        writeToMainDevice(503, static_cast<int>(regs[1]));
-        writeToMainDevice(504, static_cast<int>(regs[2]));
-        writeToMainDevice(505, static_cast<int>(regs[3]));
-    }
-
-    qCDebug(lcMainWindow) << "步进值(double, GH EF CD AB)写入502~505:" << value
-                          << "=>" << regs[0] << regs[1] << regs[2] << regs[3]
-                          << "批量写=" << batchOk;
-}
-
 // 写入步进寄存器
 void MainWindow::writeStepMoveRegisters()
 {
-    if (m_stepValueEdit && !m_stepValueEdit->text().isEmpty()) {
-        bool ok = false;
-        const double value = m_stepValueEdit->text().toDouble(&ok);
-        if (!ok) {
-            return;
-        }
-
-        const int targetRegister = selectedStepTargetRegister();
-        if (targetRegister != 504) {
-            writeStepValueDoubleToMainDevice(value);
-            qCDebug(lcMainWindow) << "步进目标:" << selectedStepTargetName()
-                                  << "步进值(double):" << value;
-        } else {
-            qCDebug(lcMainWindow) << "当前为AGV目标，跳过502~505双浮点写入";
-        }
-        return;
-    }
+    // lineEdit_StepValue 不再写入 502~505；统一步进值由外部键等其它路径使用。
 
     // 将当前输入框的值写入对应的寄存器
     if (m_editJ1MoveStep && !m_editJ1MoveStep->text().isEmpty()) {

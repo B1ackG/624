@@ -329,8 +329,9 @@ void TechSliderEdit::onPresetButtonClicked()
     if (!btn) return;
 
     double ratio = 0.0;
-    if (btn == m_lowBtn) ratio = 0.1;
-    else if (btn == m_midBtn) ratio = 0.5;
+    // 低速 / 中速 / 高速：最大值的 5% / 30% / 100%
+    if (btn == m_lowBtn) ratio = 0.05;
+    else if (btn == m_midBtn) ratio = 0.30;
     else if (btn == m_highBtn) ratio = 1.0;
 
     double newValue = m_maximum * ratio;

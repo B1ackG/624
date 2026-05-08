@@ -664,7 +664,7 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
        <widget class="TechSliderEdit" name="SEdit_AGV_Angle" native="true">
         <property name="geometry">
          <rect>
-          <x>540</x>
+          <x>560</x>
           <y>250</y>
           <width>520</width>
           <height>75</height>
@@ -692,8 +692,8 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
        <widget class="TechSliderEdit" name="SEdit_AGV_MoveSpeed" native="true">
         <property name="geometry">
          <rect>
-          <x>540</x>
-          <y>90</y>
+          <x>560</x>
+          <y>110</y>
           <width>520</width>
           <height>75</height>
          </rect>
@@ -720,8 +720,8 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
        <widget class="TechSpeedGauge" name="AGV_speedGauge" native="true">
         <property name="geometry">
          <rect>
-          <x>20</x>
-          <y>330</y>
+          <x>80</x>
+          <y>320</y>
           <width>200</width>
           <height>220</height>
          </rect>
@@ -730,8 +730,8 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
        <widget class="TechPushButton" name="techBtn_AGV_OA">
         <property name="geometry">
          <rect>
-          <x>240</x>
-          <y>340</y>
+          <x>190</x>
+          <y>260</y>
           <width>151</width>
           <height>51</height>
          </rect>
@@ -743,8 +743,8 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
        <widget class="SteeringModeSelector" name="steeringModeSelector" native="true">
         <property name="geometry">
          <rect>
-          <x>630</x>
-          <y>370</y>
+          <x>590</x>
+          <y>400</y>
           <width>460</width>
           <height>110</height>
          </rect>

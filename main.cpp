@@ -172,7 +172,7 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
         {"硬件初始化", CHECK_PENDING, "正在初始化硬件...", 1000},
         {"文件系统检查", CHECK_PENDING, "检查文件系统...", 500},
         {"配置文件加载", CHECK_PENDING, "加载系统配置...", 800},
-        {"主控制器连接", CHECK_PENDING, QString("连接主控制器(%1:%2)...").arg(mainCheckIp).arg(mainCheckPort), 5000},
+        // {"主控制器连接", CHECK_PENDING, QString("连接主控制器(%1:%2)...").arg(mainCheckIp).arg(mainCheckPort), 5000},
         {"AGV控制器连接", CHECK_PENDING, QString("连接AGV控制器(%1:%2)...").arg(agvCheckIp).arg(agvCheckPort), 5000},
         {"矩阵键盘检测", CHECK_PENDING, "检测输入设备...", 1000},
         {"UI初始化", CHECK_PENDING, "初始化用户界面...", 1500}

@@ -979,7 +979,7 @@ void MainWindow::initSpeedGaugeUI()
     };
 
     QList<ArcConfig> configs = {
-        {ui->widget_test1, "robot_ArcGauge_J1Angle", "悬臂角度", "°", -170, 170, 1},
+        // {ui->widget_test1, "robot_ArcGauge_J1Angle", "悬臂角度", "°", -170, 170, 1},
         {ui->widget_test2, "robot_ArcGauge_J2Height", "升降高度", "mm", -850, 1150, 0},
         {ui->widget_test3, "robot_ArcGauge_J3Length", "总伸展长度", "mm", 0, 1600, 0},
         {ui->widget_test4, "robot_ArcGauge_J4Angle", "末端角度", "°", -180, 180, 1},
@@ -3229,6 +3229,40 @@ void MainWindow::handleAGVKeyAction(int keyNumber, bool pressed)
             showRobotOperationHintDialog(interlockHint);
             return;
         }
+    }
+
+    const bool stepOrJointHome = (m_stepModeEnabled || m_isJointMode);
+    if (stepOrJointHome) {
+        if (!m_stepValueEdit) {
+            if (pressed) {
+                qCDebug(lcMainWindow) << "首页○9(步进/关节)：未找到 lineEdit_StepValue，跳过寄存器5写入";
+            }
+            writeAGVRegisterBits(0,
+                                 { qMakePair(5, pressed) },
+                                 pressed ? QStringLiteral("○9按下：寄存器0 bit5=1")
+                                         : QStringLiteral("○9释放：寄存器0 bit5=0"));
+            appendAgvExternalKeyRecord(keyNumber, pressed);
+            return;
+        }
+
+        if (pressed) {
+            bool ok = false;
+            const double raw = m_stepValueEdit->text().trimmed().toDouble(&ok);
+            if (!ok) {
+                qCDebug(lcMainWindow) << "首页○9(步进/关节)：步进值无效" << m_stepValueEdit->text();
+                return;
+            }
+            int stepInt = static_cast<int>(raw);
+            stepInt = -stepInt;
+            writeToAGVDevice(5, stepInt);
+        }
+
+        writeAGVRegisterBits(0,
+                             { qMakePair(5, pressed) },
+                             pressed ? QStringLiteral("○9按下：寄存器0 bit5=1")
+                                     : QStringLiteral("○9释放：寄存器0 bit5=0"));
+        appendAgvExternalKeyRecord(keyNumber, pressed);
+        return;
     }
 
     writeAGVRegisterBits(0,
@@ -6250,6 +6284,39 @@ void MainWindow::handleAGVKey2Action(int keyNumber, bool pressed)
         }
     }
 
+    const bool stepOrJointHome = (m_stepModeEnabled || m_isJointMode);
+    if (stepOrJointHome) {
+        if (!m_stepValueEdit) {
+            if (pressed) {
+                qCDebug(lcMainWindow) << "首页○10(步进/关节)：未找到 lineEdit_StepValue，跳过寄存器5写入";
+            }
+            writeAGVRegisterBits(0,
+                                 { qMakePair(5, pressed) },
+                                 pressed ? QStringLiteral("○10按下：寄存器0 bit5=1")
+                                         : QStringLiteral("○10释放：寄存器0 bit5=0"));
+            appendAgvExternalKeyRecord(keyNumber, pressed);
+            return;
+        }
+
+        if (pressed) {
+            bool ok = false;
+            const double raw = m_stepValueEdit->text().trimmed().toDouble(&ok);
+            if (!ok) {
+                qCDebug(lcMainWindow) << "首页○10(步进/关节)：步进值无效" << m_stepValueEdit->text();
+                return;
+            }
+            const int stepInt = static_cast<int>(raw);
+            writeToAGVDevice(5, stepInt);
+        }
+
+        writeAGVRegisterBits(0,
+                             { qMakePair(5, pressed) },
+                             pressed ? QStringLiteral("○10按下：寄存器0 bit5=1")
+                                     : QStringLiteral("○10释放：寄存器0 bit5=0"));
+        appendAgvExternalKeyRecord(keyNumber, pressed);
+        return;
+    }
+
     writeAGVRegisterBits(0,
                          {
                              qMakePair(2, pressed),
@@ -7789,6 +7856,19 @@ void MainWindow::setupStepMoveControl()
             else if (n == "btnStepTargetAxis4") targetCode = 4;
             else if (n == "btnStepTargetAgv") targetCode = 5;
 
+            if (n == "btnStepTargetAgv") {
+                writeAGVRegisterBits(0,
+                                     { qMakePair(4, true) },
+                                     QStringLiteral("步进目标AGV：192.168.0.88 寄存器0 bit4=1"));
+                ui->statusBar->showMessage(
+                    QStringLiteral("步进目标切换：%1 (AGV 寄存器0 bit4=1)").arg(btn->text()),
+                    1500);
+                return;
+            }
+
+            writeAGVRegisterBits(0,
+                                 { qMakePair(4, false) },
+                                 QStringLiteral("步进目标非AGV：寄存器0 bit4=0"));
             writeToMainDevice(500, targetCode);
             ui->statusBar->showMessage(QString("步进目标切换：%1 (500=%2)")
                                            .arg(btn->text()).arg(targetCode), 1500);

@@ -299,7 +299,7 @@ void MainWindow::applySliderLabelRuntimeSettings()
             m_sliderLabelInstances[name]->setRange(config.minValue, config.maxValue);
         }
 
-        // 环形仪表实例（widget_test1~4）
+        // 环形仪表实例（若 UI 中存在对应占位则已创建）
         if (m_arcGauges.contains(name)) {
             m_arcGauges[name]->setRange(config.minValue, config.maxValue);
         }
@@ -978,11 +978,8 @@ void MainWindow::initSpeedGaugeUI()
         int precision;
     };
 
+    // J1~J4 环形仪表原占位 widget_test1~4 已从 UI 移除；数值仍通过 TechSliderLabel / Modbus 更新。
     QList<ArcConfig> configs = {
-        // {ui->widget_test1, "robot_ArcGauge_J1Angle", "悬臂角度", "°", -170, 170, 1},
-        {ui->widget_test2, "robot_ArcGauge_J2Height", "升降高度", "mm", -850, 1150, 0},
-        {ui->widget_test3, "robot_ArcGauge_J3Length", "总伸展长度", "mm", 0, 1600, 0},
-        {ui->widget_test4, "robot_ArcGauge_J4Angle", "末端角度", "°", -180, 180, 1},
         {ui->widget_SixAxies_1, "robot_ArcGauge_SixAxis1", "RX", "°", -15, 15, 2},
         {ui->widget_SixAxies_2, "robot_ArcGauge_SixAxis2", "RY", "°", -15, 15, 2},
         {ui->widget_SixAxies_3, "robot_ArcGauge_SixAxis3", "RZ", "°", -12, 12, 2},

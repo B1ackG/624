@@ -179,7 +179,7 @@ void MainWindow::loadPollingRuntimeSettings()
     settings.endGroup();
 
     settings.beginGroup("Network");
-    m_agvHost = settings.value("agv_host", "192.168.0.88").toString();
+    m_agvHost = settings.value("agv_host", "192.168.0.131").toString();
     m_agvPort = static_cast<quint16>(settings.value("agv_port", 502).toUInt());
     settings.endGroup();
 
@@ -6432,7 +6432,7 @@ void MainWindow::onSteeringModeChanged(SteeringMode mode, int modbusValue)
         return;
     }
 
-    // 向192.168.0.88的2地址写入对应值
+    // 向192.168.0.131的2地址写入对应值
     writeToAGVDevice(2, modbusValue);
 
     QLabel *steeringLabel = ui && ui->statusBar ? ui->statusBar->findChild<QLabel*>("statusBarSteeringLabel") : nullptr;
@@ -7856,7 +7856,7 @@ void MainWindow::setupStepMoveControl()
             if (n == "btnStepTargetAgv") {
                 writeAGVRegisterBits(0,
                                      { qMakePair(4, true) },
-                                     QStringLiteral("步进目标AGV：192.168.0.88 寄存器0 bit4=1"));
+                                     QStringLiteral("步进目标AGV：192.168.0.131 寄存器0 bit4=1"));
                 ui->statusBar->showMessage(
                     QStringLiteral("步进目标切换：%1 (AGV 寄存器0 bit4=1)").arg(btn->text()),
                     1500);

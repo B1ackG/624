@@ -2727,11 +2727,11 @@ void MainWindow::handleMatrixKeyAction(int keyNumber, bool pressed)
                     m_sixAxisActiveKey = -1;
                 }
                 ++m_sixAxisExternalWriteSeq;
-                writeToMainDevice(601, 0);
-                writeToMainDevice(615, 0);
+                writeToAGVDevice(601, 0, true);
+                writeToAGVDevice(615, 0, true);
                 QTimer::singleShot(35, this, [this]() {
-                    writeToMainDevice(601, 0);
-                    writeToMainDevice(615, 0);
+                    writeToAGVDevice(601, 0, true);
+                    writeToAGVDevice(615, 0, true);
                 });
 
                 QLineEdit *sixStepValueEdit = findChild<QLineEdit*>("lineEdit_SixAxies_StepValue");
@@ -2792,7 +2792,7 @@ void MainWindow::handleMatrixKeyAction(int keyNumber, bool pressed)
             m_sixAxisActiveKey = keyNumber;
             const quint64 seq = ++m_sixAxisExternalWriteSeq;
 
-            writeToMainDevice(614, axisIndex);
+            writeToAGVDevice(614, axisIndex, true);
 
             auto stagedWrite601 = [this, seq, keyNumber, stepValueInt]() {
                 if (seq != m_sixAxisExternalWriteSeq) {
@@ -2804,7 +2804,7 @@ void MainWindow::handleMatrixKeyAction(int keyNumber, bool pressed)
                 if (!m_sixAxisExternalKeyPressed.value(keyNumber, false)) {
                     return;
                 }
-                writeToMainDevice(601, stepValueInt);
+                writeToAGVDevice(601, stepValueInt, true);
             };
 
             auto stagedWrite615 = [this, seq, keyNumber]() {
@@ -2817,7 +2817,7 @@ void MainWindow::handleMatrixKeyAction(int keyNumber, bool pressed)
                 if (!m_sixAxisExternalKeyPressed.value(keyNumber, false)) {
                     return;
                 }
-                writeToMainDevice(615, 1);
+                writeToAGVDevice(615, 1, true);
             };
 
             QTimer::singleShot(20, this, stagedWrite601);
@@ -2840,14 +2840,14 @@ void MainWindow::handleMatrixKeyAction(int keyNumber, bool pressed)
         }
 
         if (!pressed) {
-            writeToMainDevice(613, 0);
+            writeToAGVDevice(613, 0, true);
             return;
         }
 
         const int groupIndex = (keyNumber + 1) / 2;       // ○1/2->1 ... ○11/12->6
         const int signedCommand = (keyNumber % 2 == 1) ? -groupIndex : groupIndex;
         const quint16 encoded = static_cast<quint16>(signedCommand); // 负数按补码写入
-        writeToMainDevice(613, static_cast<int>(encoded));
+        writeToAGVDevice(613, static_cast<int>(encoded), true);
 
         qCDebug(lcMainWindow) << "六自由度外部按键○" << keyNumber
                               << "-> 地址613写入" << signedCommand
@@ -3769,14 +3769,15 @@ void MainWindow::onModbusRegisterValueChanged(int address, quint16 value)
         // qWarning() << "[Modbus原始数据] 地址:" << address << "值:" << value;
     }
 
-    // 更新寄存器缓存（73~84 为六自由度数据，仅来自 AGV / m_agvHost，主设备回包不再写入）
-    if (address < 73 || address > 84) {
+    // 更新寄存器缓存（73~84：六轴位置来自 AGV；600~601：第四页点动/步进状态来自 AGV，主设备回包不再写入）
+    const bool mainExcludedAgvSixAxisHost = (address >= 600 && address <= 601);
+    if ((address < 73 || address > 84) && !mainExcludedAgvSixAxisHost) {
         g_registerCache[address] = value;
     }
 
     const bool allowUiStateSync = m_uiStateSyncEnabled;
 
-    // 根据当前页面决定读取的寄存器：第一页(0)读125，第四页(3)读600
+    // 根据当前页面决定读取的寄存器：第一页(0)读125，第四页(3)读600（600 由 AGV 轮询写入 g_registerCache）
     bool shouldSyncStepMode = false;
     if (ui && ui->StackedWidget) {
         int currentPage = ui->StackedWidget->currentIndex();
@@ -4336,8 +4337,7 @@ void MainWindow::readMainControlSyncRegisters()
                                               m_mainControlSyncStart,
                                               m_mainControlSyncCount);
 
-    // 第四页步进/点动状态同步：读取192.168.1.13设备的600寄存器（1=点动，2=步进）。
-    MainDeviceModbusApi::readHoldingRegisters(m_modbusManager, 600, 1);
+    // 第四页六自由度点动/步进状态同步寄存器 600~601：由 AGV（m_agvHost / 192.168.0.131）轮询提供，此处不再读主设备。
 
     // 机器人总功率：192.168.1.13 的 134 寄存器
     MainDeviceModbusApi::readHoldingRegisters(m_modbusManager, 134, 1);
@@ -4582,6 +4582,23 @@ void MainWindow::setupAGVModbus()
                 if (address >= 73 && address <= 84) {
                     g_sixAxisRegisterCache[address] = value;
                     refreshSixAxisDisplaysFromAgvRegisters(address);
+                }
+
+                // 第四页点动/步进：寄存器 600~601 仅在 AGV（m_agvHost）上读写；回填 g_registerCache 供 syncStepModeUiByCurrentPage 使用
+                if (address == 600 || address == 601) {
+                    g_registerCache[address] = value;
+                    const bool allowUiStateSync = m_uiStateSyncEnabled;
+                    bool shouldSyncStepMode = false;
+                    if (ui && ui->StackedWidget) {
+                        const int currentPage = ui->StackedWidget->currentIndex();
+                        if (currentPage == 3 && address == 600) {
+                            shouldSyncStepMode = true;
+                        }
+                    }
+                    if (allowUiStateSync && shouldSyncStepMode) {
+                        syncStepModeUiByCurrentPage();
+                        updateStepTargetButtonsState();
+                    }
                 }
 
                 if (address == 100 && m_controlModeBtn) {
@@ -4876,6 +4893,8 @@ void MainWindow::onAGVModbusConnected()
             m_agvModbusManager->readMultipleRegisters(51, 1);
             m_agvModbusManager->readMultipleRegisters(153, 2);
             m_agvModbusManager->readMultipleRegisters(73, 12);
+            m_agvModbusManager->readMultipleRegisters(600, 2);
+            m_agvModbusManager->readMultipleRegisters(613, 3);
         });
     }
 }
@@ -7524,14 +7543,14 @@ void MainWindow::onStepMoveButtonClicked()
         ui->TBtn_Stepmove->setText("步进模式");
         ui->TBtn_Stepmove->setToolTip("当前模式：步进模式");
 
-        // 根据当前页面决定写入的寄存器：第一页(0)->501，第四页(3)->600
+        // 根据当前页面决定写入的寄存器：第一页(0)->501（主设备）；第四页(3)->600（AGV）
         int currentPage = ui->StackedWidget ? ui->StackedWidget->currentIndex() : 0;
         if (currentPage == 0) {
             writeToMainDevice(501, 2);
             qCDebug(lcMainWindow) << "首页：切换到步进模式，地址501写入2";
         } else if (currentPage == 3) {
-            writeToMainDevice(600, 2);
-            qCDebug(lcMainWindow) << "第四页：切换到步进模式，地址600写入2";
+            writeToAGVDevice(600, 2, true);
+            qCDebug(lcMainWindow) << "第四页：切换到步进模式，AGV 地址600写入2";
         }
 
         ui->statusBar->showMessage("已切换到步进模式", 2000);
@@ -7555,14 +7574,14 @@ void MainWindow::onStepMoveButtonClicked()
             runModeLabel->setStyleSheet("color: #00ccff; font-weight: bold; font-size: 11px;");
         }
 
-        // 根据当前页面决定写入的寄存器：第一页(0)->501，第四页(3)->600
+        // 根据当前页面决定写入的寄存器：第一页(0)->501（主设备）；第四页(3)->600（AGV）
         int currentPage = ui->StackedWidget ? ui->StackedWidget->currentIndex() : 0;
         if (currentPage == 0) {
             writeToMainDevice(501, 1);
             qCDebug(lcMainWindow) << "首页：切换到点动模式，地址501写入1";
         } else if (currentPage == 3) {
-            writeToMainDevice(600, 1);
-            qCDebug(lcMainWindow) << "第四页：切换到点动模式，地址600写入1";
+            writeToAGVDevice(600, 1, true);
+            qCDebug(lcMainWindow) << "第四页：切换到点动模式，AGV 地址600写入1";
         }
 
         ui->statusBar->showMessage("已切换到点动模式", 2000);
@@ -7899,7 +7918,7 @@ void MainWindow::setupStepMoveControl()
             if (!ok) {
                 return;
             }
-            writeToMainDevice(601, value);
+            writeToAGVDevice(601, value, true);
         }, Qt::UniqueConnection);
     }
 
@@ -7949,7 +7968,7 @@ void MainWindow::setupStepMoveControl()
             else if (n == "btnStepTargetSixAxis5") targetCode = 5;
             else if (n == "btnStepTargetSixAxis6") targetCode = 6;
 
-            writeToMainDevice(614, targetCode);
+            writeToAGVDevice(614, targetCode, true);
             ui->statusBar->showMessage(QString("六轴步进目标切换：%1 (614=%2)")
                                            .arg(btn->text()).arg(targetCode), 1500);
         }, Qt::UniqueConnection);

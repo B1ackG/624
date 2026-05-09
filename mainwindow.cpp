@@ -3378,14 +3378,24 @@ void MainWindow::setupModbusManager()
         qCDebug(lcMainWindow) << "启用远程 TCP 模拟器模式：主设备 ->" << endpoint.host << ":" << endpoint.port;
     }
 
+    static const QString kBlockedMainDeviceIp = QStringLiteral("192.168.1.13");
+    if (endpoint.host.trimmed() == kBlockedMainDeviceIp) {
+        m_modbusManager->setPollInterval(m_mainModbusPollIntervalMs);
+        m_modbusManager->setAutoReconnect(false, m_mainReconnectIntervalMs);
+        m_modbusManager->disconnectFromDevice();
+        qCDebug(lcMainWindow) << "主设备通讯已禁用:" << endpoint.host << ":" << endpoint.port;
+        ui->statusBar->showMessage(QString("主设备通讯已禁用 (%1)").arg(endpoint.host), 3000);
+        return;
+    }
+
     bool deviceConnected = MainModbusConnector::connectAndConfigure(
         m_modbusManager, endpoint, m_mainModbusPollIntervalMs, m_mainReconnectIntervalMs);
-    qCDebug(lcMainWindow) << "192.168.1.13 Modbus连接状态:" << (deviceConnected ? "已连接" : "连接失败");
+    qCDebug(lcMainWindow) << endpoint.host << "Modbus连接状态:" << (deviceConnected ? "已连接" : "连接失败");
 
     // 显示连接状态消息
-    ui->statusBar->showMessage("正在连接192.168.1.13 Modbus...", 3000);
+    ui->statusBar->showMessage(QString("正在连接%1 Modbus...").arg(endpoint.host), 3000);
 
-    qCDebug(lcMainWindow) << "192.168.1.13 Modbus管理器设置完成";
+    qCDebug(lcMainWindow) << endpoint.host << "Modbus管理器设置完成";
 }
 // 修改setupSliderModbusAddresses函数，添加对TechSliderLabel的支持
 void MainWindow::setupSliderModbusAddresses()

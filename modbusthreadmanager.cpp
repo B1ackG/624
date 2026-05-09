@@ -77,6 +77,14 @@ bool ModbusThreadManager::connectToDevice(const QString &host, quint16 port, int
         return false;
     }
 
+    static const QString kBlockedMainDeviceIp = QStringLiteral("192.168.1.13");
+    if (host.trimmed() == kBlockedMainDeviceIp) {
+        qWarning() << "检测到已禁用设备地址，已阻止连接请求:" << host << ":" << port;
+        m_modbusClient->stopPolling();
+        m_modbusClient->disconnectFromServer();
+        return false;
+    }
+
     bool result = m_modbusClient->connectToServer(host, port, slaveId);
     if (result) {
         m_modbusClient->startPolling();

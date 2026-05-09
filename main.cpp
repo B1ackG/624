@@ -67,12 +67,25 @@ static void waitWithUiEvents(int ms)
     loop.exec(QEventLoop::ExcludeUserInputEvents);
 }
 
+static bool isBlockedMainDeviceHost(const QString &host)
+{
+    static const QString kBlockedMainDeviceIp = QStringLiteral("192.168.1.13");
+    return host.trimmed() == kBlockedMainDeviceIp;
+}
+
 // 检查Modbus连接函数
 
 // 检查Modbus连接函数
 
 bool checkModbusConnection(QSplashScreen* splash, const QString& ip, int port, const QString& deviceName, int timeoutMs = 5000)
 {
+    if (isBlockedMainDeviceHost(ip)) {
+        QString blockedMsg = QString("%1 通讯已禁用，跳过连接").arg(deviceName);
+        splash->showMessage(blockedMsg, Qt::AlignBottom | Qt::AlignCenter, Qt::yellow);
+        qApp->processEvents();
+        return false;
+    }
+
     QString message = QString("正在连接 %1 (%2:%3)...").arg(deviceName).arg(ip).arg(port);
     splash->showMessage(message, Qt::AlignBottom | Qt::AlignCenter, Qt::white);
     qApp->processEvents();
@@ -147,8 +160,6 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
         return true;
     }
 
-    QString mainCheckIp = "192.168.1.13";
-    int mainCheckPort = 502;
     QSettings networkSettings("config.ini", QSettings::IniFormat);
     networkSettings.beginGroup("Network");
     QString agvCheckIp = networkSettings.value("agv_host", "192.168.0.131").toString();
@@ -157,13 +168,9 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
     agvCheckPort = qBound(1, agvCheckPort, 65535);
 
     if (featureSwitch->isFeatureEnabled("tcp_transmission", "tcp.local_simulator")) {
-        mainCheckIp = "127.0.0.1";
-        mainCheckPort = 5020;
         agvCheckIp = "127.0.0.1";
         agvCheckPort = 5021;
     } else if (featureSwitch->isFeatureEnabled("tcp_transmission", "tcp.remote_simulator")) {
-        mainCheckIp = "192.168.1.70";
-        mainCheckPort = 5020;
         agvCheckIp = "192.168.1.70";
         agvCheckPort = 5021;
     }
@@ -172,7 +179,6 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
         {"硬件初始化", CHECK_PENDING, "正在初始化硬件...", 1000},
         {"文件系统检查", CHECK_PENDING, "检查文件系统...", 500},
         {"配置文件加载", CHECK_PENDING, "加载系统配置...", 800},
-        // {"主控制器连接", CHECK_PENDING, QString("连接主控制器(%1:%2)...").arg(mainCheckIp).arg(mainCheckPort), 5000},
         {"AGV控制器连接", CHECK_PENDING, QString("连接AGV控制器(%1:%2)...").arg(agvCheckIp).arg(agvCheckPort), 5000},
         {"矩阵键盘检测", CHECK_PENDING, "检测输入设备...", 1000},
         {"UI初始化", CHECK_PENDING, "初始化用户界面...", 1500}
@@ -247,55 +253,7 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
                 break;
             }
 
-            case 3: // 主控制器连接
-            {
-                if (!featureSwitch->isBigFeatureEnabled("modbus_main")) {
-                    check.message = "主控Modbus功能关闭，跳过连接";
-                    check.status = CHECK_WARNING;
-                    break;
-                }
-
-                bool connected = checkModbusConnection(splash, mainCheckIp, mainCheckPort, "主控制器");
-
-                if (connected) {
-                    check.message = "主控制器连接成功";
-                    check.status = CHECK_SUCCESS;
-                } else {
-                    // 连接失败，显示警告对话框
-                    QString details = QString("无法连接到主控制器 (%1:%2)").arg(mainCheckIp).arg(mainCheckPort);
-                    splash->hide();  // 隐藏启动画面以显示对话框
-
-                    int result = showConnectionWarningDialog(details, true);
-
-                    if (result == 1) {  // 重试
-                        splash->show();  // 重新显示启动画面
-                        i--;  // 重新检查此项
-                        continue;
-                    } else if (result == 2) {  // 跳过
-                        check.message = "警告：主控制器未连接（用户选择继续）";
-                        check.status = CHECK_WARNING;
-                        // warning noted
-                        skipChecks = true;  // 跳过后续检查
-
-                        // 恢复主设备后台重连：自检阶段会关闭自动重连，
-                        // 若用户选择跳过，需重新启用并主动发起一次连接。
-                        ModbusThreadManager* modbusManager = ModbusThreadManager::instance();
-                        modbusManager->setPollInterval(500);
-                        modbusManager->setAutoReconnect(true, 5000);
-                        modbusManager->connectToDevice(mainCheckIp, mainCheckPort);
-
-                        splash->show();  // 重新显示启动画面
-                    } else {  // 退出
-                        allPassed = false;
-                        check.message = "错误：主控制器连接失败";
-                        check.status = CHECK_FAILED;
-                        splash->show();  // 重新显示启动画面
-                    }
-                }
-                break;
-            }
-
-            case 4: // AGV控制器连接
+            case 3: // AGV控制器连接
             {
                 if (!featureSwitch->isBigFeatureEnabled("modbus_agv")) {
                     check.message = "AGV Modbus功能关闭，跳过连接";
@@ -342,7 +300,7 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
                 break;
             }
 
-            case 5: // 矩阵键盘检测
+            case 4: // 矩阵键盘检测
             {
                 // 这里可以添加矩阵键盘的检测逻辑
                 check.message = "输入设备检测完成";
@@ -350,7 +308,7 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
                 break;
             }
 
-            case 6: // UI初始化
+            case 5: // UI初始化
             {
                 // UI已经在创建MainWindow时初始化
                 check.message = "用户界面初始化完成";

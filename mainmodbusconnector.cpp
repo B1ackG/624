@@ -30,6 +30,14 @@ bool MainModbusConnector::connectAndConfigure(ModbusThreadManager *manager,
         return false;
     }
 
+    static const QString kBlockedMainDeviceIp = QStringLiteral("192.168.1.13");
+    if (endpoint.host.trimmed() == kBlockedMainDeviceIp) {
+        manager->setPollInterval(pollIntervalMs);
+        manager->setAutoReconnect(false, reconnectIntervalMs);
+        manager->disconnectFromDevice();
+        return false;
+    }
+
     const bool connected = manager->connectToDevice(endpoint.host, endpoint.port);
     manager->setPollInterval(pollIntervalMs);
     manager->setAutoReconnect(true, reconnectIntervalMs);

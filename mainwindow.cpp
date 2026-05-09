@@ -3653,7 +3653,9 @@ void MainWindow::pollModbusVariables()
     return;
 }
 
-static QMap<int, quint16> g_registerCache; 
+static QMap<int, quint16> g_registerCache;
+/** 六自由度 73~84：来自 AGV Modbus（默认 m_agvHost / 192.168.0.131），与主设备寄存器缓存分离 */
+static QMap<int, quint16> g_sixAxisRegisterCache;
 
 void MainWindow::updateSliderLabelValue(const QString& labelName, float value)
 {
@@ -3708,6 +3710,48 @@ void MainWindow::updateSliderLabelValue(const QString& labelName, float value)
     }
 }
 
+void MainWindow::refreshSixAxisDisplaysFromAgvRegisters(int address)
+{
+    if (address < 73 || address > 84) {
+        return;
+    }
+
+    static const struct {
+        int highAddr;
+        int lowAddr;
+        const char *gaugeName;
+    } sixAxisRegPairs[] = {
+        {73, 74, "robot_ArcGauge_SixAxis1"},
+        {75, 76, "robot_ArcGauge_SixAxis2"},
+        {77, 78, "robot_ArcGauge_SixAxis3"},
+        {79, 80, "robot_ArcGauge_SixAxis4"},
+        {81, 82, "robot_ArcGauge_SixAxis5"},
+        {83, 84, "robot_ArcGauge_SixAxis6"}
+    };
+
+    for (const auto &pair : sixAxisRegPairs) {
+        if (address != pair.highAddr && address != pair.lowAddr) {
+            continue;
+        }
+        if (!g_sixAxisRegisterCache.contains(pair.highAddr)
+            || !g_sixAxisRegisterCache.contains(pair.lowAddr)) {
+            continue;
+        }
+
+        const quint16 regA = g_sixAxisRegisterCache[pair.highAddr];
+        const quint16 regB = g_sixAxisRegisterCache[pair.lowAddr];
+        float axisValue = registersToFloatCDAB(regA, regB);
+        const QString gaugeName = QString::fromLatin1(pair.gaugeName);
+
+        if (gaugeName == QStringLiteral("robot_ArcGauge_SixAxis4")
+            || gaugeName == QStringLiteral("robot_ArcGauge_SixAxis5")
+            || gaugeName == QStringLiteral("robot_ArcGauge_SixAxis6")) {
+            axisValue *= 1000.0f;
+        }
+        updateSliderLabelValue(gaugeName, axisValue);
+    }
+}
+
 // 处理Modbus值变化
 // 在mainwindow.cpp中添加这个函数
 // 处理Modbus值变化
@@ -3725,8 +3769,10 @@ void MainWindow::onModbusRegisterValueChanged(int address, quint16 value)
         // qWarning() << "[Modbus原始数据] 地址:" << address << "值:" << value;
     }
 
-    // 更新寄存器缓存
-    g_registerCache[address] = value;
+    // 更新寄存器缓存（73~84 为六自由度数据，仅来自 AGV / m_agvHost，主设备回包不再写入）
+    if (address < 73 || address > 84) {
+        g_registerCache[address] = value;
+    }
 
     const bool allowUiStateSync = m_uiStateSyncEnabled;
 
@@ -3861,43 +3907,7 @@ void MainWindow::onModbusRegisterValueChanged(int address, quint16 value)
         updateSliderLabelValue(labelName, static_cast<float>(value64));
     }
 
-    // SixAxies：192.168.1.13 的 73~84，两个寄存器一组，按 CDAB 转 float。
-    if (address >= 73 && address <= 84) {
-        static const struct {
-            int highAddr;
-            int lowAddr;
-            const char* gaugeName;
-        } sixAxisRegPairs[] = {
-            {73, 74, "robot_ArcGauge_SixAxis1"},
-            {75, 76, "robot_ArcGauge_SixAxis2"},
-            {77, 78, "robot_ArcGauge_SixAxis3"},
-            {79, 80, "robot_ArcGauge_SixAxis4"},
-            {81, 82, "robot_ArcGauge_SixAxis5"},
-            {83, 84, "robot_ArcGauge_SixAxis6"}
-        };
-
-        for (const auto &pair : sixAxisRegPairs) {
-            if (address != pair.highAddr && address != pair.lowAddr) {
-                continue;
-            }
-            if (!g_registerCache.contains(pair.highAddr) || !g_registerCache.contains(pair.lowAddr)) {
-                continue;
-            }
-
-            const quint16 regA = g_registerCache[pair.highAddr];
-            const quint16 regB = g_registerCache[pair.lowAddr];
-            float axisValue = registersToFloatCDAB(regA, regB);
-            const QString gaugeName = QString::fromLatin1(pair.gaugeName);
-
-            // 需求：SixAxis4~6 的显示值放大 1000 倍。
-            if (gaugeName == "robot_ArcGauge_SixAxis4"
-                || gaugeName == "robot_ArcGauge_SixAxis5"
-                || gaugeName == "robot_ArcGauge_SixAxis6") {
-                axisValue *= 1000.0f;
-            }
-            updateSliderLabelValue(gaugeName, axisValue);
-        }
-    }
+    // SixAxies 73~84 改由 AGV（192.168.0.131）轮询更新，见 refreshSixAxisDisplaysFromAgvRegisters。
 
     // ============ 仅保留主设备150急停报警源 ============
     if (address == 150) {
@@ -4312,13 +4322,6 @@ void MainWindow::readAllFloatRegisters()
                                               m_mainDeviceStatusStart,
                                               m_mainDeviceStatusCount);
 
-    // 兼容旧配置：若当前轮询组未覆盖 73~84，则补读一次该区间，确保 SixAxies 数据可用。
-    const int statusEnd = m_mainDeviceStatusStart + m_mainDeviceStatusCount - 1;
-    const bool coversSixAxisRange = (m_mainDeviceStatusStart <= 73) && (statusEnd >= 84);
-    if (!coversSixAxisRange) {
-        MainDeviceModbusApi::readHoldingRegisters(m_modbusManager, 73, 12);
-    }
-
     // 设备状态组由本函数独立负责；控制同步组由 readMainControlSyncRegisters 负责。
 }
 
@@ -4574,6 +4577,12 @@ void MainWindow::setupAGVModbus()
     connect(m_agvModbusManager, &AGVModbusManager::registerValueChanged,
             this, [this](int address, quint16 value) {
                 m_agvRegisterShadow[address] = value;
+
+                // 六自由度 73~84：AGV Modbus（默认 192.168.0.131 / m_agvHost）
+                if (address >= 73 && address <= 84) {
+                    g_sixAxisRegisterCache[address] = value;
+                    refreshSixAxisDisplaysFromAgvRegisters(address);
+                }
 
                 if (address == 100 && m_controlModeBtn) {
                     if (value == 1) {
@@ -4866,6 +4875,7 @@ void MainWindow::onAGVModbusConnected()
             m_agvModbusManager->readMultipleRegisters(50, 1);
             m_agvModbusManager->readMultipleRegisters(51, 1);
             m_agvModbusManager->readMultipleRegisters(153, 2);
+            m_agvModbusManager->readMultipleRegisters(73, 12);
         });
     }
 }

@@ -403,6 +403,7 @@ void AGVModbusManager::pollRegisters()
     // 组6: 100  (有线/无线控制模式)
     // 组7: 153-154 (运动速度/转向角度同步)
     // 组8: 151-152 (X/Y 倾角)
+    // 组9: 73-84 (六自由度显示，与 MainWindow 六轴页同步)
     static int pollGroup = 0;
 
     switch (pollGroup) {
@@ -433,11 +434,14 @@ void AGVModbusManager::pollRegisters()
     case 8:
         readMultipleRegisters(151, 2);
         break;
+    case 9:
+        readMultipleRegisters(73, 12);
+        break;
     default:
         break;
     }
 
-    pollGroup = (pollGroup + 1) % 9;
+    pollGroup = (pollGroup + 1) % 10;
 }
 
 void AGVModbusManager::readMultipleRegisters(int startAddress, int count)

@@ -883,6 +883,9 @@ private:
 
     /** @brief 更新指定滑块标签的数值显示 */
     void updateSliderLabelValue(const QString& labelName, float value);
+
+    /** @brief 根据 AGV（默认 192.168.0.131）寄存器缓存刷新六自由度仪表（73~84） */
+    void refreshSixAxisDisplaysFromAgvRegisters(int changedAddress);
     
     /** @brief 处理 AGV 按键动作 */
     void handleAGVKeyAction(int keyNumber, bool pressed);

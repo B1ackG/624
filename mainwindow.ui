@@ -664,10 +664,10 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
        <widget class="QLabel" name="lab_Overall">
         <property name="geometry">
          <rect>
-          <x>0</x>
-          <y>10</y>
-          <width>590</width>
-          <height>530</height>
+          <x>140</x>
+          <y>20</y>
+          <width>380</width>
+          <height>380</height>
          </rect>
         </property>
         <property name="sizePolicy">
@@ -686,7 +686,7 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
          <string/>
         </property>
         <property name="pixmap">
-         <pixmap resource="res.qrc">:/Picture/190overall7_smalltest.png</pixmap>
+         <pixmap resource="res.qrc">:/Picture/624_Overall.png</pixmap>
         </property>
         <property name="scaledContents">
          <bool>true</bool>
@@ -751,8 +751,8 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
        <widget class="TechSpeedGauge" name="AGV_speedGauge" native="true">
         <property name="geometry">
          <rect>
-          <x>80</x>
-          <y>320</y>
+          <x>20</x>
+          <y>340</y>
           <width>200</width>
           <height>220</height>
          </rect>
@@ -761,8 +761,8 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
        <widget class="TechPushButton" name="techBtn_AGV_OA">
         <property name="geometry">
          <rect>
-          <x>190</x>
-          <y>260</y>
+          <x>310</x>
+          <y>430</y>
           <width>151</width>
           <height>51</height>
          </rect>
@@ -1095,8 +1095,8 @@ font: 800 italic 11pt &quot;Ubuntu Sans&quot;;</string>
          <rect>
           <x>51</x>
           <y>80</y>
-          <width>241</width>
-          <height>441</height>
+          <width>260</width>
+          <height>370</height>
          </rect>
         </property>
         <property name="sizePolicy">
@@ -1115,7 +1115,7 @@ font: 800 italic 11pt &quot;Ubuntu Sans&quot;;</string>
          <string/>
         </property>
         <property name="pixmap">
-         <pixmap resource="res.qrc">:/Picture/sixAxiesOverAll.png</pixmap>
+         <pixmap resource="res.qrc">:/Picture/624_SixAxies.png</pixmap>
         </property>
         <property name="scaledContents">
          <bool>true</bool>

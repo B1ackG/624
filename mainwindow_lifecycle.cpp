@@ -77,7 +77,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     ui->StackedWidget->setCurrentIndex(0);
     ui->lab_Overall->setScaledContents(true);
-    ui->lab_Overall->setPixmap(QPixmap(":/Picture/190overall7_smalltest.png"));
+    ui->lab_Overall->setPixmap(QPixmap(":/Picture/624_Overall.png"));
 
     qApp->installEventFilter(this);
     m_isSteeringAlarmActive = false;

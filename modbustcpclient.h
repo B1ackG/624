@@ -113,6 +113,7 @@ public:
      * @warning count 过大可能导致设备拒绝或通信超时。
      */
     bool readHoldingRegisters(int startAddress, int count);  // 功能码 0x03
+    bool readHoldingRegistersSync(int startAddress, int count, QVector<quint16> &values);
 
     /**
      * 使用示例:
@@ -256,6 +257,7 @@ private:
     // 动态库后端（可选）: 若加载成功，优先走动态库实现
     bool ensureDynamicBackendLoaded();
     void unloadDynamicBackend();
+    void handleCommunicationFailure(const QString &reason);
 
     using MbCreateHandleFn = void* (*)();
     using MbDestroyHandleFn = void (*)(void*);

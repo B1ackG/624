@@ -586,7 +586,7 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
     </string>
       </property>
       <property name="text">
-       <string>悬臂式人机协同数字化装配系统</string>
+       <string>试验件一体化智能安装模块及组件</string>
       </property>
      </widget>
     </item>
@@ -658,7 +658,7 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
        <string notr="true">background-color:</string>
       </property>
       <property name="currentIndex">
-       <number>3</number>
+       <number>2</number>
       </property>
       <widget class="QWidget" name="page_Robot">
        <widget class="QLabel" name="lab_Overall">
@@ -771,6 +771,32 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
          <string>避障开启</string>
         </property>
        </widget>
+       <widget class="TechPushButton" name="techBtn_spare_1">
+        <property name="geometry">
+         <rect>
+          <x>330</x>
+          <y>490</y>
+          <width>151</width>
+          <height>51</height>
+         </rect>
+        </property>
+        <property name="text">
+         <string>备用1</string>
+        </property>
+       </widget>
+       <widget class="TechPushButton" name="techBtn_spare_2">
+        <property name="geometry">
+         <rect>
+          <x>520</x>
+          <y>490</y>
+          <width>151</width>
+          <height>51</height>
+         </rect>
+        </property>
+        <property name="text">
+         <string>备用2</string>
+        </property>
+       </widget>
        <widget class="SteeringModeSelector" name="steeringModeSelector" native="true">
         <property name="geometry">
          <rect>
@@ -820,11 +846,35 @@ font: 800 italic 11pt &quot;Ubuntu Sans&quot;;</string>
          </item>
         </layout>
        </widget>
+      </widget>
+      <widget class="QWidget" name="page_HistoryRecord">
+       <widget class="QQuickWidget" name="quickWidget_HistoryList">
+        <property name="geometry">
+         <rect>
+          <x>70</x>
+          <y>0</y>
+          <width>1110</width>
+          <height>560</height>
+         </rect>
+        </property>
+       </widget>
+      </widget>
+      <widget class="QWidget" name="page_Permission">
+       <widget class="QWidget" name="permissionContentHost" native="true">
+        <property name="geometry">
+         <rect>
+          <x>360</x>
+          <y>0</y>
+          <width>560</width>
+          <height>530</height>
+         </rect>
+        </property>
+       </widget>
        <widget class="QGroupBox" name="groupBox_StepMove">
         <property name="geometry">
          <rect>
-          <x>1170</x>
-          <y>-1</y>
+          <x>1090</x>
+          <y>190</y>
           <width>91</width>
           <height>441</height>
          </rect>
@@ -1003,30 +1053,6 @@ font: 800 italic 11pt &quot;Ubuntu Sans&quot;;</string>
           </widget>
          </item>
         </layout>
-       </widget>
-      </widget>
-      <widget class="QWidget" name="page_HistoryRecord">
-       <widget class="QQuickWidget" name="quickWidget_HistoryList">
-        <property name="geometry">
-         <rect>
-          <x>70</x>
-          <y>0</y>
-          <width>1110</width>
-          <height>560</height>
-         </rect>
-        </property>
-       </widget>
-      </widget>
-      <widget class="QWidget" name="page_Permission">
-       <widget class="QWidget" name="permissionContentHost" native="true">
-        <property name="geometry">
-         <rect>
-          <x>360</x>
-          <y>0</y>
-          <width>560</width>
-          <height>530</height>
-         </rect>
-        </property>
        </widget>
       </widget>
       <widget class="QWidget" name="page_SixAxies">

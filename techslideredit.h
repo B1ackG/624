@@ -120,6 +120,10 @@ public:
      */
     void setRange(double min, double max);
 
+    double displayRangeMinimum() const { return m_minimum; }
+    double displayRangeMaximum() const { return m_maximum; }
+    void setDisplayRange(double min, double max) { setRange(min, max); }
+
     /**
      * 使用示例:
      * @code

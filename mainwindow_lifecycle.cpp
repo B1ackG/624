@@ -70,6 +70,11 @@ MainWindow::MainWindow(QWidget *parent)
     initializeCorePagesAndUi();
     initializeCoreSubsystems();
 
+    m_appSessionUptimeTimer.start();
+    m_historyRuntimeUpdateTimer = new QTimer(this);
+    connect(m_historyRuntimeUpdateTimer, &QTimer::timeout, this, &MainWindow::updateHistoryListRuntimeDisplay);
+    m_historyRuntimeUpdateTimer->start(1000);
+
     if (auto *sixAxisQuickWidget = findChild<QQuickWidget*>("sixAxisQuickWidget")) {
         sixAxisQuickWidget->rootContext()->setContextProperty("poseData", m_poseProvider);
         sixAxisQuickWidget->setSource(QUrl("qrc:/PoseDisplay.qml"));
@@ -177,6 +182,11 @@ MainWindow::~MainWindow()
         qDebug() << "报警检测定时器已清理";
     }
 
+    if (m_historyRuntimeUpdateTimer) {
+        m_historyRuntimeUpdateTimer->stop();
+        m_historyRuntimeUpdateTimer = nullptr;
+    }
+
     if (m_alarmWidget) {
         m_alarmWidget->close();
         delete m_alarmWidget;
@@ -198,6 +208,36 @@ void MainWindow::startAlarmSystem()
     }
 
     setupAlarmSystem();
+}
+
+bool MainWindow::userPopupsAllowed() const
+{
+    return m_mainInitializationComplete;
+}
+
+void MainWindow::markMainInitializationComplete()
+{
+    if (m_mainInitializationComplete) {
+        return;
+    }
+    m_mainInitializationComplete = true;
+    qDebug() << "主程序初始化完成，用户弹窗/Toast 已启用";
+    syncActiveUserPopups();
+}
+
+void MainWindow::syncActiveUserPopups()
+{
+    updateAlarmDisplay();
+
+    if (m_agvStationOffline51Bit1Flag) {
+        showAgvStationOfflineAlarm();
+    }
+    if (m_agvDriveFault51Bit2Flag) {
+        showAgvDriveFaultAlarm();
+    }
+    if (m_agvBatteryLow51Bit0Flag && !m_agvBatteryLowAcked) {
+        showAgvBatteryLowDialog();
+    }
 }
 
 void MainWindow::initializePageNames()
@@ -228,12 +268,14 @@ void MainWindow::initializeCoreSubsystems()
     if (isBigFeatureEnabled("modbus_agv")) {
         setupAGVModbus();
         setupAGVUI();
+        applyModbusAccessSwitches();
     }
 
     if (isBigFeatureEnabled("motion_control")) {
         setupAGVOAControl();
         setupAGVMoveSpeedControl();
         setupAGVAngleControl();
+        applySliderEditRuntimeSettings();
     }
 
     setupConnections();

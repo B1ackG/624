@@ -271,6 +271,32 @@ bool ModbusTCPClient::isConnected() const
     return false;
 }
 
+void ModbusTCPClient::handleCommunicationFailure(const QString &reason)
+{
+    bool shouldEmitDisconnected = false;
+    {
+        QMutexLocker locker(&m_mutex);
+        if (m_connectedState) {
+            m_connectedState = false;
+            if (m_backendDisconnect && m_dynamicBackendHandle) {
+                m_backendDisconnect(m_dynamicBackendHandle);
+            }
+            shouldEmitDisconnected = true;
+        }
+    }
+
+    if (shouldEmitDisconnected) {
+        emit disconnected();
+    }
+
+    emit errorOccurred(reason);
+
+    if (m_autoReconnect && !m_host.isEmpty() && !m_reconnectTimer->isActive()) {
+        qWarning() << "[Modbus通信中断] 启动自动重连，原因:" << reason;
+        m_reconnectTimer->start(m_reconnectInterval);
+    }
+}
+
 void ModbusTCPClient::tryReconnect()
 {
     if (m_autoReconnect && !m_host.isEmpty()) {
@@ -292,6 +318,42 @@ void ModbusTCPClient::setAutoReconnect(bool enable, int interval)
 bool ModbusTCPClient::readHoldingRegisters(int startAddress, int count)
 {
     return readRegisters(startAddress, count, 0x03);  // 使用0x03功能码
+}
+
+bool ModbusTCPClient::readHoldingRegistersSync(int startAddress, int count, QVector<quint16> &values)
+{
+    values.clear();
+    if (!isConnected() || count <= 0 || count > 125) {
+        return false;
+    }
+
+    if (!m_backendReadHolding || !m_dynamicBackendHandle) {
+        qWarning() << "[Modbus动态库读失败] 未找到读取函数";
+        return false;
+    }
+
+    values.resize(count);
+    const int readCount = m_backendReadHolding(m_dynamicBackendHandle,
+                                               startAddress,
+                                               count,
+                                               values.data(),
+                                               values.size());
+    if (readCount <= 0) {
+        const QString reason = QStringLiteral("动态库同步读取失败 address=%1 count=%2")
+                                   .arg(startAddress)
+                                   .arg(count);
+        qWarning() << "[Modbus动态库读失败] 地址:" << startAddress << "数量:" << count;
+        handleCommunicationFailure(reason);
+        values.clear();
+        return false;
+    }
+
+    const int actualCount = qMin(readCount, count);
+    values.resize(actualCount);
+    for (int i = 0; i < actualCount; ++i) {
+        updateRegisterValue(startAddress + i, values.at(i));
+    }
+    return true;
 }
 // 新增方法
 bool ModbusTCPClient::readInputRegisters(int startAddress, int count)

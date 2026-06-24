@@ -182,6 +182,7 @@ public:
      * @return 是否成功发出读取请求
      */
     bool readHoldingRegisters(int startAddress, int count);  // 修改返回类型为bool
+    bool readHoldingRegistersSync(int startAddress, int count, QVector<quint16> &values);
     /**
      * @brief 读取输入寄存器（功能码 0x04）
      */

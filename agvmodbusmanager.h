@@ -239,6 +239,7 @@ private:
     // 动态库后端（可选）：启用后替代手写 Modbus TCP 帧处理
     bool ensureDynamicBackendLoaded();
     void unloadDynamicBackend();
+    void handleCommunicationFailure(const QString &reason);
 
     using MbCreateHandleFn = void* (*)();
     using MbDestroyHandleFn = void (*)(void*);
@@ -317,9 +318,15 @@ private:
     MbWriteMultipleFn m_backendWriteMultiple = nullptr;
 
 public:
-    // 运行时控制写入开关
+    // 运行时控制读写开关
     void setWritesEnabled(bool enabled);
     bool writesEnabled() const;
+    void setReadsEnabled(bool enabled);
+    bool readsEnabled() const;
+    bool readHoldingRegistersSync(int startAddress, int count, QVector<quint16> &values);
+
+private:
+    bool m_readsEnabled = true;
 };
 
 #endif // AGVMODBUSMANAGER_H

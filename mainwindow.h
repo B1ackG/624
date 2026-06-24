@@ -47,8 +47,11 @@
 #include <QQuickWidget>
 #include <QQuickItem>
 #include <QQmlContext>
+#include <QVBoxLayout>
 #include <QSet>
 #include <QHash>
+#include <QElapsedTimer>
+#include <functional>
 #include "poseprovider.h"
 
 QT_BEGIN_NAMESPACE
@@ -176,6 +179,8 @@ public:
     // ==========================================
     /** @brief 启动报警子系统 */
     void startAlarmSystem();
+    /** @brief 标记主程序初始化完成，此后才允许显示用户弹窗/Toast */
+    void markMainInitializationComplete();
     /** @brief 配置报警系统 */
     void setupAlarmSystem();
     /** @brief 检查并处理报警条件 */
@@ -186,6 +191,10 @@ public:
     void hideAlarm();
     /** @brief 刷新报警显示 */
     void updateAlarmDisplay();
+    /** @brief AGV 寄存器150 bit0~10 急停来源 */
+    QStringList agvChassisEstopSourcesFromRegister150(quint16 reg150) const;
+    /** @brief 主设备寄存器150 bit4/bit5 示教器急停 */
+    QStringList robotArmTeachPendantEstopFromRegister150(quint16 reg150) const;
     /** @brief 处理 AGV 51 地址提示/报警位（bit0/bit1） */
     void handleAGVRegister51Alerts(quint16 value);
     /** @brief 显示站掉线报警窗（51.bit1=1） */
@@ -212,6 +221,21 @@ public:
     void showRobotLimitReachedDialog(const QString &message);
     /** @brief 隐藏主控限位提示窗 */
     void hideRobotLimitReachedDialog();
+    /** @brief 首页外部按键在速度为0时的提示（Toast） */
+    void showZeroSpeedOperationHintDialog(const QString &hintText, const QString &historyText);
+    void hideZeroSpeedOperationHintDialog();
+    /** @brief 步进模式下外部按键在步进值未设置时的提示 */
+    void showUnconfiguredStepValueHintDialog();
+    void hideUnconfiguredStepValueHintDialog();
+    /** @brief 外部按键在步进/点动模式未选择时的提示 */
+    void showUnselectedStepModeHintDialog();
+    void hideUnselectedStepModeHintDialog();
+    /** @brief 外部按键在坐标/关节模式未选择时的提示 */
+    void showUnselectedMoveModeHintDialog();
+    void hideUnselectedMoveModeHintDialog();
+    /** @brief 遥控器控制互锁 Toast（无线模式下 AGV 写入前提示） */
+    void showWirelessModeWarningDialog();
+    void hideWirelessModeWarningDialog();
 
     // 提示信息系统
     /** @brief 更新提示内容标签 */
@@ -346,6 +370,8 @@ public:
     void connectRecordSignals();
     /** @brief 初始化历史页面 */
     void initializeHistoryPage();
+    /** @brief 刷新历史页运行时间显示（仅会话时长） */
+    void updateHistoryListRuntimeDisplay();
     /** @brief 配置 TCP 传输 UI */
     void setupTcpTransmissionUI();
     /** @brief 启用或禁用 TCP 传输 */
@@ -506,6 +532,8 @@ private slots:
     void onAGVOABtnClicked();
     /** @brief AGV 驻车按钮点击 */
     void onAGVParkBtnClicked();
+    /** @brief 备用按钮点击（支持第二态 UI 变暗） */
+    void onSpareButtonClicked();
     /** @brief AGV 移动速度变化 */
     void onAGVMoveSpeedChanged(double value);
     /** @brief AGV 角度变化 */
@@ -517,6 +545,28 @@ private slots:
 
 signals:
     void modbusValueChangedForAlarm();
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
+private:
+    enum class ToastKind : quint8 { Info, Success, Warning };
+    static constexpr int kToastWidth = 420;
+    static constexpr int kToastRightMargin = 32;
+    static constexpr int kToastBottomMargin = 32;
+    static constexpr int kToastSpacing = 10;
+    static constexpr int kToastMaxCount = 8;
+    static constexpr int kToastDuplicateWindowMs = 1200;
+    static constexpr int kToastDefaultDurationMs = 3000;
+    static constexpr int kToastWarningDurationMs = 5000;
+    static constexpr int kToastMinHeight = 72;
+    static constexpr int kToastMaxHeight = 132;
+
+    struct ToastEntry {
+        QWidget *widget = nullptr;
+        QTimer *timer = nullptr;
+        QString message;
+    };
 
 private:
     // ==========================================
@@ -587,6 +637,7 @@ private:
     QMap<int, quint16> m_agvRegisterShadow;
     bool m_mainRegister150Valid = false;
     quint16 m_mainRegister150Shadow = 0;
+    bool m_mainInitializationComplete = false;
 
     // ----- 六维力 -----
     ForceDisplayMode m_forceDisplayMode = ForceDisplayBig;
@@ -620,6 +671,11 @@ private:
     bool m_tcpTransmissionEnabled;
     QString m_lastNotificationMessage;
     qint64 m_lastNotificationMs = 0;
+    QWidget *m_toastHost = nullptr;
+    QVBoxLayout *m_toastLayout = nullptr;
+    QVector<ToastEntry> m_toasts;
+    QString m_lastToastMessage;
+    qint64 m_lastToastMs = 0;
     QString m_lastTcpErrorNotification;
     qint64 m_lastTcpErrorNotificationMs = 0;
     QSet<int> m_agvDisconnectedWarnedAddresses;
@@ -655,6 +711,8 @@ private:
     int m_agvReconnectIntervalMs = 5000;
     QString m_agvHost = "192.168.0.131";
     quint16 m_agvPort = 502;
+    QString m_tcpServerHost = "192.168.1.70";
+    QString m_remoteSimulatorHost = "192.168.1.70";
 
     // ----- 其他组件与 UI 指针缓存 -----
     TechVirtualKeyboard *m_virtualKeyboard;
@@ -664,6 +722,8 @@ private:
     SpeedModeSelector *m_speedModeSelector;
     QQuickWidget *m_speedGaugeQml = nullptr;  // 使用 QML 版本的速度仪表
     QQuickWidget *m_historyListQml = nullptr;  // 使用 QML 版本操作记录列表
+    QElapsedTimer m_appSessionUptimeTimer;
+    QTimer *m_historyRuntimeUpdateTimer = nullptr;
     QQuickWidget *m_robotTotalPowerQml = nullptr;  // 使用 QML 版本总功率卡片
     QWidget *m_inclinometerXCard = nullptr;  // QWidget 版本 X 轴倾角卡片容器
     QWidget *m_inclinometerYCard = nullptr;  // QWidget 版本 Y 轴倾角卡片容器
@@ -693,6 +753,27 @@ private:
     QLineEdit *m_editJ4MoveStep = nullptr;
     TechPushButton *m_techBtnAGV_OA = nullptr;
     TechPushButton *m_techBtnAGV_Park = nullptr;
+    TechPushButton *m_techBtnSpare1 = nullptr;
+    TechPushButton *m_techBtnSpare2 = nullptr;
+
+    struct SpareButtonNameRegisterSpec {
+        QString device;
+        int startAddress = -1;
+        bool isConfigured() const {
+            return !device.isEmpty()
+                && device != QStringLiteral("无")
+                && startAddress >= 0;
+        }
+    };
+
+    struct SpareButtonNameRegisterBinding {
+        SpareButtonNameRegisterSpec state1;
+        SpareButtonNameRegisterSpec state2;
+    };
+
+    QHash<QString, SpareButtonNameRegisterBinding> m_spareButtonNameBindings;
+    QHash<QString, QString> m_spareButtonDefaultFirstText;
+    QHash<QString, int> m_spareButtonStates;
     TechSliderEdit *m_editAGV_MoveSpeed = nullptr;
     TechSliderEdit *m_editAGV_Angle = nullptr;
     TechPushButton *m_btnForceControl = nullptr;
@@ -773,6 +854,59 @@ public:
     /** @brief 应用 SliderLabel 的自定义配置到所有实例 */
     void applySliderLabelRuntimeSettings();
 
+    /** @brief 将网络配置应用到运行中组件 */
+    void applyNetworkRuntimeSettings();
+
+    /** @brief 从 config.ini 应用 TechSliderEdit 显示/输入/数值范围与可见性 */
+    void applySliderEditRuntimeSettings();
+
+    /** @brief 从 config.ini 刷新首页倾角卡片上的阈值说明文字 */
+    void applyInclinometerDisplayRuntimeSettings();
+
+    /** @brief 控制台用 Modbus 寄存器四段描述 */
+    struct ModbusRegisterSpec {
+        QString device = QStringLiteral("无");
+        QString address;
+        QString bit;
+        QString value1;
+        QString value2;
+        QString value3;
+        bool isConfigured() const {
+            return device != QStringLiteral("无") && !address.trimmed().isEmpty();
+        }
+    };
+
+    struct ControllableButtonInfo {
+        QString objectName;
+        QString displayText;
+        QString widgetKind;
+        QList<ModbusRegisterSpec> defaultReads;
+        QList<ModbusRegisterSpec> defaultWrites;
+        bool readForUiSync = false;
+    };
+
+    /** @brief 主窗口内可配置可见性的 Modbus 相关控件 */
+    QList<ControllableButtonInfo> controllableButtons() const;
+
+    /** @brief 从 config.ini [ButtonVisibility] 应用控件可见性 */
+    void applyButtonVisibilityRuntimeSettings();
+    void applySpareButtonRuntimeSettings();
+    void loadSpareButtonNameRegisterSettings();
+    void syncSpareButtonNamesFromRegisters();
+    void executeSpareButtonConfiguredWrites(const QString &buttonObjectName, int stateIndex);
+
+private:
+    void applyModbusAccessSwitches();
+    bool readModbusUtf8StringRegisters(const QString &device, int startAddress, QString &textOut) const;
+    void applyPermissionPageLoginState();
+    void applyEstimatedWeightRuntimeSettings();
+    void applyParkOutTriggerLengthRuntimeSettings();
+    void applyWeightThresholdRuntimeSettings();
+    bool userPopupsAllowed() const;
+    void syncActiveUserPopups();
+    QString formatUptimeSeconds(qint64 sec) const;
+    void sendRemoveWarningModbusWrites();
+
 private:
     /** @brief 连接导航与页面切换相关信号 */
     void setupNavigationConnections();
@@ -791,6 +925,19 @@ private:
 
     /** @brief 显示临时通知（气泡/提示条） */
     void showNotification(const QString &message);
+    void showModbusWriteDisabledToast();
+    void showToast(const QString &message,
+                   ToastKind kind = ToastKind::Info,
+                   int durationMs = 0,
+                   const std::function<void()> &onDismissed = nullptr);
+    void dismissToast(QWidget *toast);
+    void dismissToastByMessage(const QString &message);
+    void dismissOperationHintToasts();
+    void ensureToastHost();
+    void repositionToastHost();
+    void updateToastHostVisibility();
+    QString toastStyleSheet(ToastKind kind) const;
+    void hideNonEmergencyPopups();
     
     /** @brief 获取当前页面名称 */
     QString getCurrentPageName() const;
@@ -889,7 +1036,12 @@ private:
     
     /** @brief 处理 AGV 按键动作 */
     void handleAGVKeyAction(int keyNumber, bool pressed);
-
+    void maybeShowZeroSpeedHintForHomePageExternalKey(int keyNumber, bool pressed);
+    void maybeShowUnconfiguredStepValueHintForExternalKey(int keyNumber, bool pressed);
+    bool maybeShowUnselectedStepModeHintForExternalKey(int keyNumber, bool pressed);
+    void applyDefaultJogStepModeFromExternalKey();
+    bool maybeShowUnselectedMoveModeHintForExternalKey(int keyNumber, bool pressed);
+    void applyDefaultJointMoveModeFromExternalKey();
     /** @brief 处理第二套 AGV 按键动作 */
     void handleAGVKey2Action(int keyNumber, bool pressed);
     /** @brief 检查首页机械臂高度/长度互锁并返回提示语（空表示无互锁） */

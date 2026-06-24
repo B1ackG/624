@@ -2,6 +2,7 @@
 #include "ui_mainwindow.h"
 #include "featureswitchmanager.h"
 #include "featureswitchwidget.h"
+#include "modbusstringregisters.h"
 #include "maindevicemodbusapi.h"
 #include "mainmodbusconnector.h"
 #include "mainmodbuslabelmapper.h"
@@ -31,6 +32,9 @@ Q_LOGGING_CATEGORY(lcMainWindow, "app.mainwindow")
 #include <QGuiApplication>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QPushButton>
+#include <QResizeEvent>
 #include <QLabel>
 #include <QtMath>
 #include <fcntl.h>
@@ -91,6 +95,337 @@ void applyTransparentQuickWidgetBackground(QQuickWidget *widget)
         widget->quickWindow()->setColor(panelBlue);
     }
 }
+
+const QString kWirelessModeWarningText =
+    QStringLiteral("遥控器控制互锁，请切换到当前示教器。");
+const QString kRobotZeroSpeedHintText =
+    QStringLiteral("当前设置的机器人全局速度为0");
+const QString kAgvZeroSpeedHintText =
+    QStringLiteral("当前设置的全向平台速度为0");
+const QString kRobotZeroSpeedHistoryText =
+    QStringLiteral("操作者在机器人全局速度为0时操作");
+const QString kAgvZeroSpeedHistoryText =
+    QStringLiteral("操作者在全向平台速度为0时操作");
+const QString kUnselectedStepModeHintText =
+    QStringLiteral("未选择步进或者点动模式，将自动选择点动模式");
+const QString kUnselectedMoveModeHintText =
+    QStringLiteral("未选择坐标或者关节模式，将自动选择关节模式");
+
+
+bool isDescendantOfWidget(const QWidget *widget, const QWidget *ancestor)
+{
+    if (!widget || !ancestor) {
+        return false;
+    }
+    for (const QWidget *current = widget; current; current = current->parentWidget()) {
+        if (current == ancestor) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString buttonDisplayText(const QAbstractButton *btn)
+{
+    if (!btn) {
+        return {};
+    }
+    const QString t = btn->text().trimmed();
+    if (!t.isEmpty()) {
+        return t;
+    }
+    const QString tip = btn->toolTip().trimmed();
+    return tip.isEmpty() ? QString() : tip;
+}
+
+bool isInsideSteeringModeSelector(const QWidget *widget)
+{
+    for (const QWidget *current = widget; current; current = current->parentWidget()) {
+        if (qobject_cast<const SteeringModeSelector *>(current)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QPair<int, int> estimatedWeightLimits()
+{
+    return {0, 500};
+}
+
+QPair<int, int> parkOutTriggerLengthLimitsFromSettings()
+{
+    QSettings settings(QStringLiteral("config.ini"), QSettings::IniFormat);
+    settings.beginGroup(QStringLiteral("SliderLabelLimits"));
+    int lo = qRound(settings.value(QStringLiteral("agv_park_out_trigger_length_min"), 100).toDouble());
+    int hi = qRound(settings.value(QStringLiteral("agv_park_out_trigger_length_max"), 1100).toDouble());
+    settings.endGroup();
+    if (hi < lo) { qSwap(lo, hi); }
+    return {qBound(1, lo, 1000000), qBound(1, hi, 1000000)};
+}
+
+QPair<int, int> weightOverloadLimitRangeFromSettings()
+{
+    QSettings settings(QStringLiteral("config.ini"), QSettings::IniFormat);
+    settings.beginGroup(QStringLiteral("SliderLabelLimits"));
+    int lo = qRound(settings.value(QStringLiteral("weight_overload_limit_min"), 0).toDouble());
+    int hi = qRound(settings.value(QStringLiteral("weight_overload_limit_max"), 350).toDouble());
+    settings.endGroup();
+    if (hi < lo) { qSwap(lo, hi); }
+    return {qBound(0, lo, 1000000), qBound(0, hi, 1000000)};
+}
+
+QPair<int, int> weightLockLimitRangeFromSettings()
+{
+    QSettings settings(QStringLiteral("config.ini"), QSettings::IniFormat);
+    settings.beginGroup(QStringLiteral("SliderLabelLimits"));
+    int lo = qRound(settings.value(QStringLiteral("weight_lock_limit_min"), 0).toDouble());
+    int hi = qRound(settings.value(QStringLiteral("weight_lock_limit_max"), 400).toDouble());
+    settings.endGroup();
+    if (hi < lo) { qSwap(lo, hi); }
+    return {qBound(0, lo, 1000000), qBound(0, hi, 1000000)};
+}
+
+bool stepEditValueIsEmptyOrZero(const QLineEdit *edit)
+{
+    if (!edit) {
+        return true;
+    }
+    const QString text = edit->text().trimmed();
+    if (text.isEmpty()) {
+        return true;
+    }
+    bool ok = false;
+    const double value = text.toDouble(&ok);
+    return !ok || qFuzzyIsNull(value);
+}
+
+bool spareButtonSecondStateDarkeningEnabled(const QString &objectName)
+{
+    QSettings settings(QStringLiteral("config.ini"), QSettings::IniFormat);
+    settings.beginGroup(QStringLiteral("ButtonSecondStateDarkening"));
+    const bool enabled = settings.value(objectName, true).toBool();
+    settings.endGroup();
+    return enabled;
+}
+
+void applyTwoStateButtonStyle(TechPushButton *button,
+                              bool secondState,
+                              bool dimSecondState,
+                              const QString &firstStateText,
+                              const QString &secondStateText)
+{
+    if (!button) {
+        return;
+    }
+    const bool useDark = secondState && dimSecondState;
+    button->setText(secondState ? secondStateText : firstStateText);
+    button->setPrimaryColor(useDark ? QColor("#7F8C8D") : QColor("#00C8FF"));
+    button->setGlowColor(useDark ? QColor(127, 140, 141, 100) : QColor(0, 200, 255, 180));
+}
+
+MainWindow::ModbusRegisterSpec readWriteSpecFromSettings(QSettings &settings,
+                                                         const QString &prefix)
+{
+    MainWindow::ModbusRegisterSpec spec;
+    if (!(settings.contains(prefix + QStringLiteral("_device")) || settings.contains(prefix))) {
+        return spec;
+    }
+
+    spec.device = settings.value(prefix + QStringLiteral("_device"), QStringLiteral("无")).toString().trimmed();
+    if (spec.device.isEmpty()) {
+        spec.device = QStringLiteral("无");
+    }
+    spec.address = settings.value(prefix + QStringLiteral("_addr")).toString().trimmed();
+    spec.bit = settings.value(prefix + QStringLiteral("_bit")).toString().trimmed();
+    if (spec.bit.startsWith(QStringLiteral("bit"), Qt::CaseInsensitive)) {
+        spec.bit = spec.bit.mid(3).trimmed();
+    }
+
+    spec.value1 = settings.value(prefix + QStringLiteral("_value1"),
+                                 settings.value(prefix + QStringLiteral("_value")).toString()).toString().trimmed();
+    spec.value2 = settings.value(prefix + QStringLiteral("_value2")).toString().trimmed();
+    spec.value3 = settings.value(prefix + QStringLiteral("_value3")).toString().trimmed();
+    return spec;
+}
+
+QList<MainWindow::ModbusRegisterSpec> spareButtonWriteSpecsFromSettings(const QString &buttonObjectName)
+{
+    QSettings settings(QStringLiteral("config.ini"), QSettings::IniFormat);
+    settings.beginGroup(QStringLiteral("ButtonModbusMapping"));
+
+    QList<MainWindow::ModbusRegisterSpec> specs;
+    for (int idx = 1; idx <= 3; ++idx) {
+        const QString prefix = QStringLiteral("%1_write_%2").arg(buttonObjectName).arg(idx);
+        const MainWindow::ModbusRegisterSpec spec = readWriteSpecFromSettings(settings, prefix);
+        if (spec.isConfigured()) {
+            specs.append(spec);
+        }
+    }
+    if (specs.isEmpty()) {
+        const MainWindow::ModbusRegisterSpec legacy = readWriteSpecFromSettings(
+            settings, buttonObjectName + QStringLiteral("_write"));
+        if (legacy.isConfigured()) {
+            specs.append(legacy);
+        }
+    }
+
+    settings.endGroup();
+    return specs;
+}
+
+QString pickStateValue(const MainWindow::ModbusRegisterSpec &spec, int stateIndex)
+{
+    if (stateIndex <= 1) {
+        return spec.value1.trimmed();
+    }
+    if (stateIndex == 2) {
+        return spec.value2.trimmed().isEmpty() ? spec.value1.trimmed() : spec.value2.trimmed();
+    }
+    return spec.value3.trimmed().isEmpty() ? spec.value1.trimmed() : spec.value3.trimmed();
+}
+
+struct DefaultModbusBinding {
+    QList<MainWindow::ModbusRegisterSpec> reads;
+    QList<MainWindow::ModbusRegisterSpec> writes;
+    bool readForUiSync = false;
+};
+
+MainWindow::ModbusRegisterSpec makeModbusSpec(const QString &device,
+                                              const QString &address,
+                                              const QString &bit = QString(),
+                                              const QString &value1 = QString(),
+                                              const QString &value2 = QString(),
+                                              const QString &value3 = QString())
+{
+    MainWindow::ModbusRegisterSpec spec;
+    spec.device = device;
+    spec.address = address;
+    spec.bit = bit;
+    spec.value1 = value1;
+    spec.value2 = value2;
+    spec.value3 = value3;
+    return spec;
+}
+
+QList<MainWindow::ModbusRegisterSpec> makeSpecList(std::initializer_list<MainWindow::ModbusRegisterSpec> list)
+{
+    QList<MainWindow::ModbusRegisterSpec> out;
+    for (const auto &spec : list) {
+        out.append(spec);
+    }
+    return out;
+}
+
+const QMap<QString, DefaultModbusBinding> &knownButtonModbusBindings()
+{
+    static const QMap<QString, DefaultModbusBinding> bindings = {
+        {QStringLiteral("TBtn_Interlocking"), {
+            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("8192"), QString(), QStringLiteral("1"), QStringLiteral("0"))}),
+            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("8192"), QString(), QStringLiteral("1"), QStringLiteral("0"))}),
+            true}},
+        {QStringLiteral("TBtn_ControlMode"), {
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("100"), QString(), QStringLiteral("1"), QStringLiteral("2"))}),
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("500"), QString(), QStringLiteral("1"), QStringLiteral("2"))}),
+            true}},
+        {QStringLiteral("techBtn_AGV_OA"), {
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("50"), QStringLiteral("13"), QStringLiteral("0"), QStringLiteral("1"))}),
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("0"), QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("0"))}),
+            true}},
+        {QStringLiteral("techBtn_AGV_Park"), {
+            makeSpecList({
+                makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("51"), QStringLiteral("3"), QStringLiteral("1"), QStringLiteral("0")),
+                makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("51"), QStringLiteral("4"), QStringLiteral("0"), QStringLiteral("1"))
+            }),
+            makeSpecList({
+                makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("0"), QStringLiteral("3"), QStringLiteral("1"), QStringLiteral("0")),
+                makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("0"), QStringLiteral("4"), QStringLiteral("0"), QStringLiteral("1")),
+                makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("5014"), QString(), QStringLiteral("驻车长度参数"))
+            }),
+            true}},
+        {QStringLiteral("btn_ForceControl"), {
+            {},
+            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("400"), QString(), QStringLiteral("1"), QStringLiteral("0"))}),
+            false}},
+        {QStringLiteral("techBtn_resetSixAxies"), {
+            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("615"), QStringLiteral("1"), QStringLiteral("1"))}),
+            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("615"), QStringLiteral("1"), QStringLiteral("1"))}),
+            false}},
+        {QStringLiteral("techBtn_spare_1"), {
+            {},
+            {},
+            false}},
+        {QStringLiteral("techBtn_spare_2"), {
+            {},
+            {},
+            false}},
+        {QStringLiteral("Btn_bigForceControl"), {
+            {},
+            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("404"), QString(), QStringLiteral("0"))}),
+            false}},
+        {QStringLiteral("Btn_smallForceControl"), {
+            {},
+            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("404"), QString(), QStringLiteral("1"))}),
+            false}},
+        {QStringLiteral("btnFrontBack"), {
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("155"), QString(), QStringLiteral("0"), QStringLiteral("1"), QStringLiteral("2"))}),
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("2"), QString(), QStringLiteral("0"))}),
+            true}},
+        {QStringLiteral("btnFrontOnly"), {
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("155"), QString(), QStringLiteral("0"), QStringLiteral("1"), QStringLiteral("2"))}),
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("2"), QString(), QStringLiteral("1"))}),
+            true}},
+        {QStringLiteral("btnParallel"), {
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("155"), QString(), QStringLiteral("0"), QStringLiteral("1"), QStringLiteral("2"))}),
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("2"), QString(), QStringLiteral("2"))}),
+            true}},
+        {QStringLiteral("btnLateral"), {
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("155"), QString(), QStringLiteral("0"), QStringLiteral("1"), QStringLiteral("2"))}),
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("2"), QString(), QStringLiteral("3"))}),
+            true}},
+        {QStringLiteral("btnRotate"), {
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("155"), QString(), QStringLiteral("0"), QStringLiteral("1"), QStringLiteral("2"))}),
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("2"), QString(), QStringLiteral("4"))}),
+            true}},
+        {QStringLiteral("steeringModeSelector"), {
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("155"), QString(), QStringLiteral("0"), QStringLiteral("1"), QStringLiteral("2/3/4"))}),
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("2"), QString(), QStringLiteral("0"), QStringLiteral("1"), QStringLiteral("2/3/4"))}),
+            true}},
+        {QStringLiteral("TBtn_MoveMode"), {
+            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("126"), QString(), QStringLiteral("1"), QStringLiteral("2"))}),
+            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("525"), QString(), QStringLiteral("2"), QStringLiteral("1"))}),
+            true}},
+        {QStringLiteral("TBtn_RemoveWarning"), {
+            {},
+            makeSpecList({
+                makeModbusSpec(QStringLiteral("主控"), QStringLiteral("290"), QString(), QStringLiteral("1")),
+                makeModbusSpec(QStringLiteral("主控"), QStringLiteral("403"), QString(), QStringLiteral("0"))
+            }),
+            false}},
+    };
+    return bindings;
+}
+
+DefaultModbusBinding modbusBindingForControllable(const QString &objectName,
+                                                    const TechSliderLabel *sliderLabel)
+{
+    const auto &known = knownButtonModbusBindings();
+    const auto it = known.find(objectName);
+    if (it != known.end()) {
+        return it.value();
+    }
+
+    if (sliderLabel && sliderLabel->modbusAddress() >= 0) {
+        return {
+            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QString::number(sliderLabel->modbusAddress()))}),
+            {},
+            true
+        };
+    }
+
+    return {};
+}
+
 }
 
 bool MainWindow::isBigFeatureEnabled(const QString &key) const
@@ -1620,6 +1955,9 @@ void MainWindow::setupRecordUI()
     m_historyListQml = historyQuick;
     m_historyListQml->setResizeMode(QQuickWidget::SizeRootObjectToView);
     connect(m_historyListQml, &QQuickWidget::statusChanged, this, [this](QQuickWidget::Status status) {
+        if (status == QQuickWidget::Ready) {
+            updateHistoryListRuntimeDisplay();
+        }
         if (status == QQuickWidget::Error && m_historyListQml) {
             const auto errs = m_historyListQml->errors();
             for (const auto &err : errs) {
@@ -1676,9 +2014,9 @@ void MainWindow::onSaveRecords()
 
     if (!filename.isEmpty()) {
         if (m_recorder->saveToFile(filename)) {
-            QMessageBox::information(this, "成功", "操作记录已保存");
+            showToast(QStringLiteral("操作记录已保存"), ToastKind::Success);
         } else {
-            QMessageBox::warning(this, "错误", "保存失败");
+            showToast(QStringLiteral("保存失败"), ToastKind::Warning);
         }
     }
 }
@@ -1690,9 +2028,9 @@ void MainWindow::onExportRecords()
 
     if (!filename.isEmpty()) {
         if (m_recorder->exportToText(filename)) {
-            QMessageBox::information(this, "成功", "操作报告已导出");
+            showToast(QStringLiteral("操作报告已导出"), ToastKind::Success);
         } else {
-            QMessageBox::warning(this, "错误", "导出失败");
+            showToast(QStringLiteral("导出失败"), ToastKind::Warning);
         }
     }
 }
@@ -2192,8 +2530,17 @@ void MainWindow::setupAdminPasswordPage()
                         this, [this]() {
                     loadPollingRuntimeSettings();
                     applyPollingRuntimeSettings();
+                    applyNetworkRuntimeSettings();
                     loadSliderLabelRuntimeSettings();
                     applySliderLabelRuntimeSettings();
+                    applySliderEditRuntimeSettings();
+                    applyInclinometerDisplayRuntimeSettings();
+                    applyModbusAccessSwitches();
+                    applyButtonVisibilityRuntimeSettings();
+                    loadSpareButtonNameRegisterSettings();
+                    syncSpareButtonNamesFromRegisters();
+                    applySpareButtonRuntimeSettings();
+                    applyPermissionPageLoginState();
                 });
             }
             m_featureSwitchWidget->show();
@@ -2666,6 +3013,14 @@ void MainWindow::handleMatrixKeyAction(int keyNumber, bool pressed)
     const bool isRobotPage = (currentPage == 0 || pageName == "机械臂" || pageName == "page_Robot");
     const bool isSixAxisPage = (currentPage == 3 || pageName == "六自由度" || pageName == "page_SixAxies");
 
+    if (isRobotPage || isSixAxisPage) {
+        const bool stepModeHintShown = maybeShowUnselectedStepModeHintForExternalKey(keyNumber, pressed);
+        const bool moveModeHintShown = maybeShowUnselectedMoveModeHintForExternalKey(keyNumber, pressed);
+        if (stepModeHintShown || moveModeHintShown) {
+            return;
+        }
+    }
+
     // 首页外部按键提示：
     // ○1/○2 检查主设备地址150的bit1；○3/○4 检查bit2。
     if (isRobotPage && pressed && keyNumber >= 1 && keyNumber <= 4) {
@@ -2977,6 +3332,10 @@ void MainWindow::handleMatrixKeyAction(int keyNumber, bool pressed)
         };
 
         if (keyNumber >= 1 && keyNumber <= 8) {
+            maybeShowZeroSpeedHintForHomePageExternalKey(keyNumber, pressed);
+            if (m_stepModeEnabled) {
+                maybeShowUnconfiguredStepValueHintForExternalKey(keyNumber, pressed);
+            }
             if (m_stepModeEnabled) {
                 const int axisIndex = (keyNumber - 1) / 2;   // 0~3
                 const bool isOddKey = (keyNumber % 2) == 1;  // 奇数键为反向
@@ -5550,52 +5909,8 @@ void MainWindow::writeToAGVDevice(int address, int value, bool bypassWirelessWar
     m_agvDisconnectedWarnedAddresses.remove(address);
 
     if (!bypassWirelessWarning && m_controlMode == WIRELESS_MODE) {
-        QDialog warnDialog(this);
-        warnDialog.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
-        warnDialog.setModal(true);
-
-        QVBoxLayout *layout = new QVBoxLayout(&warnDialog);
-        layout->setContentsMargins(20, 15, 20, 15);
-        layout->setSpacing(10);
-
-        QLabel *msgLabel = new QLabel("当前处于无线模式", &warnDialog);
-        msgLabel->setAlignment(Qt::AlignCenter);
-        msgLabel->setWordWrap(true);
-        layout->addWidget(msgLabel);
-
-        QPushButton *confirmBtn = new QPushButton("确认", &warnDialog);
-        layout->addWidget(confirmBtn);
-        connect(confirmBtn, &QPushButton::clicked, &warnDialog, &QDialog::accept);
-
-        warnDialog.setStyleSheet(
-            "QDialog {"
-            "  background-color: rgba(30, 0, 0, 230);"
-            "  border: 3px solid #FFFF00;"
-            "  border-radius: 10px;"
-            "}"
-            "QLabel {"
-            "  color: #FFFF00;"
-            "  font-size: 18px;"
-            "  font-weight: bold;"
-            "  background-color: transparent;"
-            "}"
-            "QPushButton {"
-            "  background-color: #FFFF00;"
-            "  color: #202020;"
-            "  border: 2px solid #FFD65A;"
-            "  border-radius: 6px;"
-            "  padding: 8px 16px;"
-            "  font-size: 14px;"
-            "  font-weight: bold;"
-            "  min-width: 100px;"
-            "}"
-            "QPushButton:hover {"
-            "  background-color: #FFD65A;"
-            "  border-color: #FFFF00;"
-            "}");
-
-        warnDialog.setFixedSize(350, 120);
-        warnDialog.exec();
+        showWirelessModeWarningDialog();
+        return;
     }
 
     if (isFeatureEnabled("modbus_agv", "modbus_agv.write_logs")) {
@@ -5638,52 +5953,8 @@ bool MainWindow::writeAGVRegisterBits(int address,
     }
 
     if (m_controlMode == WIRELESS_MODE) {
-        QDialog warnDialog(this);
-        warnDialog.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
-        warnDialog.setModal(true);
-
-        QVBoxLayout *layout = new QVBoxLayout(&warnDialog);
-        layout->setContentsMargins(20, 15, 20, 15);
-        layout->setSpacing(10);
-
-        QLabel *msgLabel = new QLabel("当前处于无线模式", &warnDialog);
-        msgLabel->setAlignment(Qt::AlignCenter);
-        msgLabel->setWordWrap(true);
-        layout->addWidget(msgLabel);
-
-        QPushButton *confirmBtn = new QPushButton("确认", &warnDialog);
-        layout->addWidget(confirmBtn);
-        connect(confirmBtn, &QPushButton::clicked, &warnDialog, &QDialog::accept);
-
-        warnDialog.setStyleSheet(
-            "QDialog {"
-            "  background-color: rgba(30, 0, 0, 230);"
-            "  border: 3px solid #FFFF00;"
-            "  border-radius: 10px;"
-            "}"
-            "QLabel {"
-            "  color: #FFFF00;"
-            "  font-size: 18px;"
-            "  font-weight: bold;"
-            "  background-color: transparent;"
-            "}"
-            "QPushButton {"
-            "  background-color: #FFFF00;"
-            "  color: #202020;"
-            "  border: 2px solid #FFD65A;"
-            "  border-radius: 6px;"
-            "  padding: 8px 16px;"
-            "  font-size: 14px;"
-            "  font-weight: bold;"
-            "  min-width: 100px;"
-            "}"
-            "QPushButton:hover {"
-            "  background-color: #FFD65A;"
-            "  border-color: #FFFF00;"
-            "}");
-
-        warnDialog.setFixedSize(350, 120);
-        warnDialog.exec();
+        showWirelessModeWarningDialog();
+        return false;
     }
 
     quint16 baseValue = m_agvRegisterShadow.value(address, 0);
@@ -5874,6 +6145,23 @@ void MainWindow::setupAGVOAControl()
     } else {
         qWarning() << "未找到techBtn_AGV_Park按钮";
     }
+
+    m_techBtnSpare1 = findChild<TechPushButton*>(QStringLiteral("techBtn_spare_1"));
+    if (m_techBtnSpare1) {
+        m_spareButtonDefaultFirstText.insert(m_techBtnSpare1->objectName(), m_techBtnSpare1->text());
+        m_techBtnSpare1->setProperty("spareSecondState", false);
+        m_techBtnSpare1->setProperty("spareFirstText", m_techBtnSpare1->text());
+        connect(m_techBtnSpare1, &TechPushButton::clicked, this, &MainWindow::onSpareButtonClicked, Qt::UniqueConnection);
+    }
+    m_techBtnSpare2 = findChild<TechPushButton*>(QStringLiteral("techBtn_spare_2"));
+    if (m_techBtnSpare2) {
+        m_spareButtonDefaultFirstText.insert(m_techBtnSpare2->objectName(), m_techBtnSpare2->text());
+        m_techBtnSpare2->setProperty("spareSecondState", false);
+        m_techBtnSpare2->setProperty("spareFirstText", m_techBtnSpare2->text());
+        connect(m_techBtnSpare2, &TechPushButton::clicked, this, &MainWindow::onSpareButtonClicked, Qt::UniqueConnection);
+    }
+    loadSpareButtonNameRegisterSettings();
+    applySpareButtonRuntimeSettings();
 }
 
 // 设置AGV运动速度控制
@@ -8291,9 +8579,8 @@ void MainWindow::on_TBtn_RemoveWarning_clicked()
 {
     qCDebug(lcMainWindow) << "用户点击清除报警按钮";
 
-    // 写入29地址清除报警
-    writeToMainDevice(290, 1);
-    
+    sendRemoveWarningModbusWrites();
+
     // 清除力控超限错误，给403写0（写到192.168.1.13）
     ModbusThreadManager::instance()->writeSingleRegister(403, 0);
 
@@ -8529,8 +8816,8 @@ void MainWindow::hideAlarm()
 // 新增：更新报警显示
 void MainWindow::updateAlarmDisplay()
 {
-    // 如果有任何报警处于激活状态，显示相应的报警
     if (m_emergencyStopAlarm) {
+        hideNonEmergencyPopups();
         const bool robotEmergency = m_robotArmEmergency150Flag;
         const bool chassisEmergency = m_agvChassisEmergency51Bit5Flag;
         QString alarmMessage;
@@ -8540,6 +8827,22 @@ void MainWindow::updateAlarmDisplay()
             alarmMessage = "机械臂触发急停，请解除急停。";
         } else {
             alarmMessage = "底盘触发急停，请解除急停。";
+        }
+        if (robotEmergency) {
+            const QStringList teachLines = robotArmTeachPendantEstopFromRegister150(
+                m_mainRegister150Shadow);
+            if (!teachLines.isEmpty()) {
+                alarmMessage += QLatin1Char('\n');
+                alarmMessage += teachLines.join(QLatin1Char('\n'));
+            }
+        }
+        if (chassisEmergency) {
+            const QStringList sources = agvChassisEstopSourcesFromRegister150(
+                m_agvRegisterShadow.value(150, 0));
+            if (!sources.isEmpty()) {
+                alarmMessage += QLatin1Char('\n');
+                alarmMessage += sources.join(QLatin1Char('\n'));
+            }
         }
         showAlarm(alarmMessage, "#ff5555", false);
     } else {
@@ -9125,4 +9428,1118 @@ void MainWindow::checkSteeringSwitchCompletion(int address, quint16 value)
         m_isSteeringAlarmActive = false;
         hideAlarm();
     }
+}
+
+QString MainWindow::formatUptimeSeconds(qint64 sec) const
+{
+    if (sec < 0) {
+        sec = 0;
+    }
+    const qint64 days = sec / 86400;
+    const int h = static_cast<int>((sec % 86400) / 3600);
+    const int m = static_cast<int>((sec % 3600) / 60);
+    const int s = static_cast<int>(sec % 60);
+    if (days > 0) {
+        return QStringLiteral("%1天 %2:%3:%4")
+            .arg(days)
+            .arg(h, 2, 10, QChar('0'))
+            .arg(m, 2, 10, QChar('0'))
+            .arg(s, 2, 10, QChar('0'));
+    }
+    return QStringLiteral("%1:%2:%3")
+        .arg(h, 2, 10, QChar('0'))
+        .arg(m, 2, 10, QChar('0'))
+        .arg(s, 2, 10, QChar('0'));
+}
+
+void MainWindow::updateHistoryListRuntimeDisplay()
+{
+    if (!m_appSessionUptimeTimer.isValid()) {
+        return;
+    }
+    const qint64 sessionSec = m_appSessionUptimeTimer.elapsed() / 1000;
+
+    if (m_historyListQml && m_historyListQml->rootObject()) {
+        const QString sessionText = formatUptimeSeconds(sessionSec);
+        QMetaObject::invokeMethod(m_historyListQml->rootObject(), "setRuntimeTexts",
+                                  Q_ARG(QVariant, sessionText),
+                                  Q_ARG(QVariant, QStringLiteral("—")));
+    }
+}
+
+void MainWindow::showModbusWriteDisabledToast()
+{
+    showToast(QStringLiteral("当前操作在目前设备上不被允许"), ToastKind::Warning);
+}
+
+void MainWindow::showToast(const QString &message,
+                           ToastKind kind,
+                           int durationMs,
+                           const std::function<void()> &onDismissed)
+{
+    if (!userPopupsAllowed()) {
+        return;
+    }
+    const QString text = message.trimmed();
+    if (text.isEmpty()) {
+        return;
+    }
+
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (text == m_lastToastMessage && (nowMs - m_lastToastMs) < kToastDuplicateWindowMs) {
+        return;
+    }
+    for (int i = 0; i < m_toasts.size(); ++i) {
+        if (m_toasts.at(i).message == text) {
+            return;
+        }
+    }
+    m_lastToastMessage = text;
+    m_lastToastMs = nowMs;
+
+    const int toastDurationMs = durationMs > 0
+                                    ? durationMs
+                                    : (kind == ToastKind::Warning
+                                           ? kToastWarningDurationMs
+                                           : kToastDefaultDurationMs);
+    if (ui && ui->statusBar) {
+        ui->statusBar->showMessage(text, toastDurationMs);
+    }
+
+    while (m_toasts.size() >= kToastMaxCount) {
+        dismissToast(m_toasts.first().widget);
+    }
+
+    auto *toast = new QWidget(this);
+    toast->setObjectName(QStringLiteral("toastWidget"));
+    toast->setAttribute(Qt::WA_StyledBackground);
+    toast->setFocusPolicy(Qt::NoFocus);
+    toast->setStyleSheet(toastStyleSheet(kind));
+
+    auto *layout = new QHBoxLayout(toast);
+    layout->setContentsMargins(14, 10, 12, 10);
+    layout->setSpacing(12);
+
+    auto *label = new QLabel(text, toast);
+    label->setObjectName(QStringLiteral("toastLabel"));
+    label->setFocusPolicy(Qt::NoFocus);
+    label->setWordWrap(true);
+    label->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+    label->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    layout->addWidget(label, 1);
+
+    auto *confirmBtn = new QPushButton(QStringLiteral("确认"), toast);
+    confirmBtn->setObjectName(QStringLiteral("toastConfirmBtn"));
+    confirmBtn->setAutoDefault(false);
+    confirmBtn->setDefault(false);
+    confirmBtn->setFocusPolicy(Qt::NoFocus);
+    confirmBtn->setFixedSize(76, 34);
+    layout->addWidget(confirmBtn, 0, Qt::AlignVCenter);
+
+    const int lineCount = qMax(1, text.count(QLatin1Char('\n')) + 1);
+    const int height = qBound(kToastMinHeight, 38 + lineCount * 24, kToastMaxHeight);
+    toast->setFixedSize(kToastWidth, height);
+
+    connect(confirmBtn, &QPushButton::clicked, this, [this, toast, onDismissed]() {
+        dismissToast(toast);
+        if (onDismissed) {
+            onDismissed();
+        }
+    });
+
+    m_toasts.append({toast, nullptr, text});
+    updateToastHostVisibility();
+}
+
+void MainWindow::dismissToast(QWidget *toast)
+{
+    if (!toast) {
+        return;
+    }
+
+    for (int i = 0; i < m_toasts.size(); ++i) {
+        if (m_toasts.at(i).widget == toast) {
+            if (m_toasts.at(i).timer) {
+                m_toasts.at(i).timer->stop();
+                m_toasts.at(i).timer->deleteLater();
+            }
+            m_toasts.removeAt(i);
+            break;
+        }
+    }
+
+    toast->deleteLater();
+    updateToastHostVisibility();
+}
+
+void MainWindow::dismissToastByMessage(const QString &message)
+{
+    const QString text = message.trimmed();
+    if (text.isEmpty()) {
+        return;
+    }
+
+    for (int i = m_toasts.size() - 1; i >= 0; --i) {
+        if (m_toasts.at(i).message == text) {
+            dismissToast(m_toasts.at(i).widget);
+        }
+    }
+}
+
+void MainWindow::dismissOperationHintToasts()
+{
+    dismissToastByMessage(kRobotZeroSpeedHintText);
+    dismissToastByMessage(kAgvZeroSpeedHintText);
+    dismissToastByMessage(QStringLiteral("当前未设置步进值"));
+    dismissToastByMessage(QStringLiteral("未选择步进或者点动模式，将自动选择点动模式"));
+    dismissToastByMessage(QStringLiteral("未选择坐标或者关节模式，将自动选择关节模式"));
+    dismissToastByMessage(kWirelessModeWarningText);
+}
+
+void MainWindow::ensureToastHost()
+{
+    // Toasts are positioned individually as MainWindow children so empty stack
+    // gaps never block clicks on the underlying UI.
+}
+
+void MainWindow::repositionToastHost()
+{
+    if (m_toasts.isEmpty()) {
+        return;
+    }
+
+    const QRect area = rect();
+    const int x = qMax(area.left(), area.right() - kToastWidth - kToastRightMargin + 1);
+    int bottom = area.bottom() - kToastBottomMargin + 1;
+
+    // Newest toast is last in m_toasts and sits closest to the bottom-right.
+    for (int i = m_toasts.size() - 1; i >= 0; --i) {
+        QWidget *toast = m_toasts.at(i).widget;
+        if (!toast) {
+            continue;
+        }
+        const int y = qMax(area.top(), bottom - toast->height());
+        toast->move(x, y);
+        toast->show();
+        toast->raise();
+        bottom = y - kToastSpacing;
+    }
+}
+
+void MainWindow::updateToastHostVisibility()
+{
+    repositionToastHost();
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    repositionToastHost();
+}
+
+QString MainWindow::toastStyleSheet(ToastKind kind) const
+{
+    QString borderColor = QStringLiteral("#4da3ff");
+    QString textColor = QStringLiteral("#e8f3ff");
+    QString backgroundColor = QStringLiteral("rgba(18, 28, 42, 218)");
+    QString buttonTextColor = QStringLiteral("#102030");
+
+    switch (kind) {
+    case ToastKind::Success:
+        borderColor = QStringLiteral("#5ed98a");
+        textColor = QStringLiteral("#e9fff0");
+        backgroundColor = QStringLiteral("rgba(18, 52, 30, 218)");
+        buttonTextColor = QStringLiteral("#102818");
+        break;
+    case ToastKind::Warning:
+        borderColor = QStringLiteral("#ffb84d");
+        textColor = QStringLiteral("#fff3d1");
+        backgroundColor = QStringLiteral("rgba(62, 42, 6, 222)");
+        buttonTextColor = QStringLiteral("#2f1f00");
+        break;
+    case ToastKind::Info:
+        break;
+    }
+
+    return QStringLiteral(
+               "#toastWidget {"
+               "  background-color: %1;"
+               "  border: 1px solid %2;"
+               "  border-radius: 9px;"
+               "}"
+               "#toastLabel {"
+               "  color: %3;"
+               "  font-size: 16px;"
+               "  font-weight: 600;"
+               "  line-height: 22px;"
+               "  background-color: transparent;"
+               "  padding-right: 4px;"
+               "}"
+               "#toastConfirmBtn {"
+               "  background-color: %2;"
+               "  color: %4;"
+               "  border: none;"
+               "  border-radius: 6px;"
+               "  padding: 0;"
+               "  font-size: 14px;"
+               "  font-weight: 600;"
+               "  min-width: 76px;"
+               "  min-height: 34px;"
+               "}"
+               "#toastConfirmBtn:pressed {"
+               "  background-color: %3;"
+               "  color: %4;"
+               "}")
+        .arg(backgroundColor, borderColor, textColor, buttonTextColor);
+}
+
+void MainWindow::applyNetworkRuntimeSettings()
+{
+    if (m_recorder) {
+        m_recorder->setTcpServer(m_tcpServerHost, WIN7_PORT);
+    }
+
+    if (isFeatureEnabled("tcp_transmission", "tcp.remote_simulator")) {
+        const QString &simHost = m_remoteSimulatorHost;
+        if (m_modbusManager) {
+            m_modbusManager->disconnectFromDevice();
+            MainModbusConnector::connectAndConfigure(
+                m_modbusManager,
+                MainModbusEndpoint{simHost, 5020},
+                m_mainModbusPollIntervalMs,
+                m_mainReconnectIntervalMs);
+            qCDebug(lcMainWindow) << "[MainModbus] 已切换模拟器并重新连接:" << simHost << ":5020";
+        }
+        if (m_agvModbusManager) {
+            m_agvModbusManager->disconnectFromDevice();
+            m_agvModbusManager->connectToDevice(simHost, 5021);
+            qCDebug(lcMainWindow) << "[AGVModbus] 已切换模拟器并重新连接:" << simHost << ":5021";
+        }
+    } else {
+        qCDebug(lcMainWindow) << "当前未启用远程模拟器模式，模拟器 IP 将在下次切换模式时生效";
+    }
+}
+
+void MainWindow::applyButtonVisibilityRuntimeSettings()
+{
+    QSettings settings(QStringLiteral("config.ini"), QSettings::IniFormat);
+    settings.beginGroup(QStringLiteral("ButtonVisibility"));
+
+    const FeatureSwitchWidget *featureSwitch = findChild<FeatureSwitchWidget*>();
+
+    const auto applyIfControllable = [&](QWidget *widget) {
+        if (!widget || widget->window() != this) {
+            return;
+        }
+        if (isDescendantOfWidget(widget, featureSwitch)) {
+            return;
+        }
+        const QString objectName = widget->objectName();
+        if (objectName.isEmpty()) {
+            return;
+        }
+        const bool isTarget = qobject_cast<QAbstractButton*>(widget)
+            || qobject_cast<TechSliderLabel*>(widget)
+            || qobject_cast<TechArcGauge*>(widget)
+            || qobject_cast<SteeringModeSelector*>(widget);
+        if (!isTarget) {
+            return;
+        }
+        widget->setVisible(settings.value(objectName, true).toBool());
+    };
+
+    for (QAbstractButton *btn : findChildren<QAbstractButton*>()) {
+        applyIfControllable(btn);
+    }
+    for (TechSliderLabel *sliderLabel : findChildren<TechSliderLabel*>()) {
+        applyIfControllable(sliderLabel);
+    }
+    for (TechArcGauge *gauge : findChildren<TechArcGauge*>()) {
+        applyIfControllable(gauge);
+    }
+    if (SteeringModeSelector *selector = findChild<SteeringModeSelector*>()) {
+        applyIfControllable(selector);
+    }
+
+    settings.endGroup();
+    applyPermissionPageLoginState();
+    loadSpareButtonNameRegisterSettings();
+    syncSpareButtonNamesFromRegisters();
+    applySpareButtonRuntimeSettings();
+}
+
+void MainWindow::applyModbusAccessSwitches()
+{
+    if (!m_agvModbusManager) {
+        return;
+    }
+    const bool agvReadEnabled = isFeatureEnabled("modbus_agv", "modbus_agv.read_enabled");
+    const bool agvWriteEnabled = isFeatureEnabled("modbus_agv", "modbus_agv.write_enabled");
+    m_agvModbusManager->setReadsEnabled(agvReadEnabled);
+    m_agvModbusManager->setWritesEnabled(agvWriteEnabled);
+}
+
+void MainWindow::applySliderEditRuntimeSettings()
+{
+    QSettings settings(QStringLiteral("config.ini"), QSettings::IniFormat);
+    const QList<TechSliderEdit*> sliders = findChildren<TechSliderEdit*>();
+
+    settings.beginGroup(QStringLiteral("TechSliderEditLimits"));
+    for (TechSliderEdit *slider : sliders) {
+        if (!slider) {
+            continue;
+        }
+        const QString name = slider->objectName();
+        if (name.isEmpty()) {
+            continue;
+        }
+
+        const auto readBound = [&](const QString &suffix, double fallback) -> double {
+            const QString key = name + suffix;
+            return settings.contains(key) ? settings.value(key).toDouble() : fallback;
+        };
+
+        const double displayMin = readBound(QStringLiteral("_display_min"),
+            readBound(QStringLiteral("_value_min"), slider->displayRangeMinimum()));
+        const double displayMax = readBound(QStringLiteral("_display_max"),
+            readBound(QStringLiteral("_value_max"), slider->displayRangeMaximum()));
+
+        if (displayMax > displayMin) {
+            slider->setDisplayRange(displayMin, displayMax);
+        }
+    }
+    settings.endGroup();
+
+    settings.beginGroup(QStringLiteral("ButtonVisibility"));
+    for (TechSliderEdit *slider : sliders) {
+        if (!slider) {
+            continue;
+        }
+        const QString name = slider->objectName();
+        if (name.isEmpty()) {
+            continue;
+        }
+        if (settings.contains(name)) {
+            slider->setVisible(settings.value(name, true).toBool());
+        }
+    }
+    settings.endGroup();
+}
+
+void MainWindow::applyInclinometerDisplayRuntimeSettings()
+{
+}
+
+void MainWindow::applyEstimatedWeightRuntimeSettings()
+{
+}
+
+void MainWindow::applyParkOutTriggerLengthRuntimeSettings()
+{
+}
+
+void MainWindow::applyWeightThresholdRuntimeSettings()
+{
+}
+
+void MainWindow::applyPermissionPageLoginState()
+{
+    const bool loggedIn = m_currentUserRole != UserRole::Operator;
+    const bool isManufacturer = m_currentUserRole == UserRole::Manufacturer;
+
+    const auto setVisibleByName = [this](const QString &name, bool visible) {
+        if (QWidget *widget = findChild<QWidget*>(name)) {
+            widget->setVisible(visible);
+        }
+    };
+
+    setVisibleByName(QStringLiteral("loginButton"), !loggedIn);
+    setVisibleByName(QStringLiteral("logoutButton"), loggedIn);
+    setVisibleByName(QStringLiteral("featureButton"), loggedIn && isManufacturer);
+    setVisibleByName(QStringLiteral("roleComboBox"), !loggedIn);
+    setVisibleByName(QStringLiteral("passwordEdit"), !loggedIn);
+    setVisibleByName(QStringLiteral("passwordHint"), !loggedIn);
+}
+
+void MainWindow::applySpareButtonRuntimeSettings()
+{
+    auto applyOne = [](TechPushButton *btn) {
+        if (!btn) {
+            return;
+        }
+        const bool secondState = btn->property("spareSecondState").toBool();
+        const QString firstText = btn->property("spareFirstText").toString().trimmed().isEmpty()
+            ? btn->text()
+            : btn->property("spareFirstText").toString();
+        const QString configuredSecondText = btn->property("spareSecondText").toString().trimmed();
+        const QString secondText = configuredSecondText.isEmpty()
+            ? firstText + QStringLiteral(" (第二态)")
+            : configuredSecondText;
+        const bool dimEnabled = spareButtonSecondStateDarkeningEnabled(btn->objectName());
+        applyTwoStateButtonStyle(btn, secondState, dimEnabled, firstText, secondText);
+    };
+    applyOne(m_techBtnSpare1);
+    applyOne(m_techBtnSpare2);
+}
+
+void MainWindow::loadSpareButtonNameRegisterSettings()
+{
+    m_spareButtonNameBindings.clear();
+
+    QSettings settings(QStringLiteral("config.ini"), QSettings::IniFormat);
+    settings.beginGroup(QStringLiteral("ButtonModbusMapping"));
+
+    const QStringList spareNames = {
+        QStringLiteral("techBtn_spare_1"),
+        QStringLiteral("techBtn_spare_2")
+    };
+
+    const auto parseSpec = [&settings](const QString &prefix) -> SpareButtonNameRegisterSpec {
+        SpareButtonNameRegisterSpec spec;
+        spec.device = settings.value(prefix + QStringLiteral("_device"), QStringLiteral("无")).toString().trimmed();
+        if (spec.device.isEmpty()) {
+            spec.device = QStringLiteral("无");
+        }
+        bool ok = false;
+        const int addr = settings.value(prefix + QStringLiteral("_addr")).toString().trimmed().toInt(&ok);
+        spec.startAddress = ok ? addr : -1;
+        return spec;
+    };
+
+    for (const QString &name : spareNames) {
+        SpareButtonNameRegisterBinding binding;
+        binding.state1 = parseSpec(name + QStringLiteral("_name1"));
+        binding.state2 = parseSpec(name + QStringLiteral("_name2"));
+        if (binding.state1.isConfigured() || binding.state2.isConfigured()) {
+            m_spareButtonNameBindings.insert(name, binding);
+        }
+    }
+
+    settings.endGroup();
+}
+
+bool MainWindow::readModbusUtf8StringRegisters(const QString &device,
+                                               int startAddress,
+                                               QString &textOut) const
+{
+    textOut.clear();
+    if (startAddress < 0) {
+        return false;
+    }
+
+    QVector<quint16> regs;
+    if (device == QStringLiteral("主控")) {
+        if (!MainDeviceModbusApi::readHoldingRegistersSync(m_modbusManager,
+                                                         startAddress,
+                                                         kModbusUtf8StringRegisterCount,
+                                                         regs,
+                                                         nullptr)) {
+            return false;
+        }
+    } else if (device == QStringLiteral("AGV")) {
+        if (!m_agvModbusManager || !m_agvModbusManager->isConnected()) {
+            return false;
+        }
+        if (!m_agvModbusManager->readHoldingRegistersSync(startAddress,
+                                                          kModbusUtf8StringRegisterCount,
+                                                          regs)) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+
+    if (regs.size() < kModbusUtf8StringRegisterCount) {
+        return false;
+    }
+
+    textOut = decodeUtf8FromRegisters(regs);
+    return true;
+}
+
+void MainWindow::syncSpareButtonNamesFromRegisters()
+{
+    if (m_spareButtonNameBindings.isEmpty()) {
+        return;
+    }
+
+    const auto syncOne = [this](TechPushButton *btn) {
+        if (!btn) {
+            return;
+        }
+        const QString objectName = btn->objectName();
+        if (!m_spareButtonNameBindings.contains(objectName)) {
+            return;
+        }
+
+        const SpareButtonNameRegisterBinding binding = m_spareButtonNameBindings.value(objectName);
+        const QString defaultFirst = m_spareButtonDefaultFirstText.value(
+            objectName,
+            MappingConfig::instance()->mapControlName(objectName));
+
+        QString firstText = defaultFirst;
+        if (binding.state1.isConfigured()) {
+            QString decoded;
+            if (readModbusUtf8StringRegisters(binding.state1.device, binding.state1.startAddress, decoded)
+                && !decoded.isEmpty()) {
+                firstText = decoded;
+            }
+        }
+        btn->setProperty("spareFirstText", firstText);
+
+        QString secondText;
+        if (binding.state2.isConfigured()) {
+            QString decoded;
+            if (readModbusUtf8StringRegisters(binding.state2.device, binding.state2.startAddress, decoded)
+                && !decoded.isEmpty()) {
+                secondText = decoded;
+            }
+        }
+        if (secondText.isEmpty()) {
+            secondText = firstText + QStringLiteral(" (第二态)");
+        }
+        btn->setProperty("spareSecondText", secondText);
+    };
+
+    syncOne(m_techBtnSpare1);
+    syncOne(m_techBtnSpare2);
+    applySpareButtonRuntimeSettings();
+}
+
+void MainWindow::executeSpareButtonConfiguredWrites(const QString &buttonObjectName, int stateIndex)
+{
+    const QList<ModbusRegisterSpec> specs = spareButtonWriteSpecsFromSettings(buttonObjectName);
+    if (specs.isEmpty()) {
+        return;
+    }
+
+    auto parseInt = [](const QString &text, int &out) -> bool {
+        bool ok = false;
+        out = text.trimmed().toInt(&ok);
+        return ok;
+    };
+
+    for (const ModbusRegisterSpec &spec : specs) {
+        int address = 0;
+        if (!parseInt(spec.address, address)) {
+            continue;
+        }
+        const QString valueText = pickStateValue(spec, stateIndex);
+        int valueInt = 0;
+        const bool hasValue = parseInt(valueText, valueInt);
+
+        const bool isAgv = spec.device == QStringLiteral("AGV");
+        const bool isMain = spec.device == QStringLiteral("主控");
+
+        int bitIndex = -1;
+        const bool hasBit = parseInt(spec.bit, bitIndex) && bitIndex >= 0 && bitIndex <= 15;
+
+        if (hasBit && !hasValue) {
+            continue;
+        }
+
+        if (isAgv) {
+            if (hasBit) {
+                writeAGVRegisterBits(address, {qMakePair(bitIndex, valueInt != 0)},
+                                     QStringLiteral("备用按钮%1状态%2").arg(buttonObjectName).arg(stateIndex));
+            } else if (hasValue) {
+                writeToAGVDevice(address, valueInt, true);
+            }
+        } else if (isMain) {
+            if (hasBit) {
+                if (!MainDeviceModbusApi::isReady(m_modbusManager)) {
+                    continue;
+                }
+                quint16 cur = 0;
+                if (!m_modbusManager->readSingleRegister(address, cur)) {
+                    continue;
+                }
+                quint16 next = cur;
+                if (valueInt != 0) {
+                    next = static_cast<quint16>(next | (static_cast<quint16>(1u) << bitIndex));
+                } else {
+                    next = static_cast<quint16>(next & ~(static_cast<quint16>(1u) << bitIndex));
+                }
+                writeToMainDevice(address, next);
+            } else if (hasValue) {
+                writeToMainDevice(address, valueInt);
+            }
+        }
+    }
+}
+
+void MainWindow::onSpareButtonClicked()
+{
+    TechPushButton *btn = qobject_cast<TechPushButton*>(sender());
+    if (!btn) {
+        return;
+    }
+    const bool secondState = !btn->property("spareSecondState").toBool();
+    btn->setProperty("spareSecondState", secondState);
+    applySpareButtonRuntimeSettings();
+    executeSpareButtonConfiguredWrites(btn->objectName(), secondState ? 2 : 1);
+}
+
+QList<MainWindow::ControllableButtonInfo> MainWindow::controllableButtons() const
+{
+    struct Entry {
+        QString displayText;
+        QString widgetKind;
+        QList<ModbusRegisterSpec> defaultReads;
+        QList<ModbusRegisterSpec> defaultWrites;
+        bool readForUiSync = false;
+    };
+    QMap<QString, Entry> byObjectName;
+    const FeatureSwitchWidget *featureSwitch = findChild<FeatureSwitchWidget*>();
+
+    const auto tryInsert = [&](const QWidget *widget, const QString &widgetKind) {
+        if (!widget || widget->window() != this) {
+            return;
+        }
+        // 转向模式组内的子按钮不单独暴露到控制台，统一由 steeringModeSelector 本体控制显示。
+        if (qobject_cast<const QAbstractButton*>(widget) && isInsideSteeringModeSelector(widget)) {
+            return;
+        }
+        if (isDescendantOfWidget(widget, featureSwitch)) {
+            return;
+        }
+        const QString objectName = widget->objectName();
+        if (objectName.isEmpty()) {
+            return;
+        }
+
+        QString displayText;
+        const TechSliderLabel *sliderLabel = qobject_cast<const TechSliderLabel*>(widget);
+        if (const auto *btn = qobject_cast<const QAbstractButton*>(widget)) {
+            displayText = buttonDisplayText(btn);
+        } else if (sliderLabel) {
+            displayText = sliderLabel->labelText().trimmed();
+        }
+
+        const DefaultModbusBinding binding = modbusBindingForControllable(objectName, sliderLabel);
+
+        auto it = byObjectName.find(objectName);
+        if (it == byObjectName.end()) {
+            byObjectName.insert(objectName, {
+                displayText,
+                widgetKind,
+                binding.reads,
+                binding.writes,
+                binding.readForUiSync
+            });
+            return;
+        }
+        if (it->displayText.isEmpty() && !displayText.isEmpty()) {
+            it->displayText = displayText;
+        }
+        if (it->widgetKind.isEmpty() && !widgetKind.isEmpty()) {
+            it->widgetKind = widgetKind;
+        }
+        if (it->defaultReads.isEmpty() && !binding.reads.isEmpty()) {
+            it->defaultReads = binding.reads;
+            it->readForUiSync = binding.readForUiSync;
+        }
+        if (it->defaultWrites.isEmpty() && !binding.writes.isEmpty()) {
+            it->defaultWrites = binding.writes;
+        }
+    };
+
+    for (const QAbstractButton *btn : findChildren<QAbstractButton*>()) {
+        tryInsert(btn, QStringLiteral("按钮"));
+    }
+    for (const TechSliderLabel *sliderLabel : findChildren<TechSliderLabel*>()) {
+        tryInsert(sliderLabel, QStringLiteral("滑块标签"));
+    }
+    if (const SteeringModeSelector *selector = findChild<SteeringModeSelector*>()) {
+        tryInsert(selector, QStringLiteral("转向模式"));
+    }
+
+    QList<ControllableButtonInfo> result;
+    result.reserve(byObjectName.size());
+    for (auto it = byObjectName.constBegin(); it != byObjectName.constEnd(); ++it) {
+        result.append({
+            it.key(),
+            it.value().displayText,
+            it.value().widgetKind,
+            it.value().defaultReads,
+            it.value().defaultWrites,
+            it.value().readForUiSync
+        });
+    }
+    std::sort(result.begin(), result.end(), [](const ControllableButtonInfo &a, const ControllableButtonInfo &b) {
+        return a.objectName < b.objectName;
+    });
+    return result;
+}
+
+void MainWindow::sendRemoveWarningModbusWrites()
+{
+    writeToMainDevice(290, 1);
+    writeToAGVDevice(290, 1, true);
+}
+
+QStringList MainWindow::agvChassisEstopSourcesFromRegister150(quint16 reg150) const
+{
+    static const QString kNames[11] = {
+        QStringLiteral("前面板急停"),
+        QStringLiteral("后面板急停"),
+        QStringLiteral("前面板左急停"),
+        QStringLiteral("前面板右急停"),
+        QStringLiteral("后面板左急停"),
+        QStringLiteral("后面板右急停"),
+        QStringLiteral("右面板左急停"),
+        QStringLiteral("右面板右急停"),
+        QStringLiteral("左面板左急停"),
+        QStringLiteral("左面板右急停"),
+        QStringLiteral("遥控器急停"),
+    };
+    QStringList out;
+    for (int bit = 0; bit <= 10; ++bit) {
+        if (((reg150 >> bit) & 0x01) != 0) {
+            out << kNames[bit];
+        }
+    }
+    return out;
+}
+
+QStringList MainWindow::robotArmTeachPendantEstopFromRegister150(quint16 reg150) const
+{
+    QStringList out;
+    if (((reg150 >> 4) & 0x01) != 0) {
+        out << QStringLiteral("下方示教器触发急停");
+    }
+    if (((reg150 >> 5) & 0x01) != 0) {
+        out << QStringLiteral("上方示教器触发急停");
+    }
+    return out;
+}
+
+void MainWindow::maybeShowZeroSpeedHintForHomePageExternalKey(int keyNumber, bool pressed)
+{
+    if (!pressed) {
+        return;
+    }
+    if (!ui || !ui->TBtn_HomePage || !ui->TBtn_HomePage->isChecked()) {
+        return;
+    }
+    if (!ui->StackedWidget) {
+        return;
+    }
+    const QWidget *currentPageWidget = ui->StackedWidget->currentWidget();
+    if (!currentPageWidget
+        || currentPageWidget->objectName() != QStringLiteral("page_Robot")) {
+        return;
+    }
+    if (m_stepModeUnknown) {
+        return;
+    }
+
+    bool speedIsZero = false;
+    if (keyNumber >= 1 && keyNumber <= 8) {
+        speedIsZero = (getSliderEditValue(QStringLiteral("TechSliderEdit_Robot_RobotSpeed")) <= 0.0);
+    } else if (keyNumber == 9 || keyNumber == 10) {
+        const double agvSpeed = m_editAGV_MoveSpeed
+                                      ? m_editAGV_MoveSpeed->value()
+                                      : getSliderEditValue(QStringLiteral("SEdit_AGV_MoveSpeed"));
+        speedIsZero = (agvSpeed <= 0.0);
+    } else {
+        return;
+    }
+
+    if (!speedIsZero) {
+        return;
+    }
+
+    if (keyNumber >= 1 && keyNumber <= 8) {
+        showZeroSpeedOperationHintDialog(kRobotZeroSpeedHintText,
+                                         kRobotZeroSpeedHistoryText);
+    } else {
+        showZeroSpeedOperationHintDialog(kAgvZeroSpeedHintText,
+                                         kAgvZeroSpeedHistoryText);
+    }
+}
+
+void MainWindow::showZeroSpeedOperationHintDialog(const QString &hintText,
+                                                  const QString &historyText)
+{
+    if (m_recorder) {
+        OperationRecord record;
+        record.timestamp = QDateTime::currentDateTime();
+        record.pageName = QStringLiteral("提示系统");
+        record.controlName = QStringLiteral("速度为0操作提示");
+        record.controlType = QStringLiteral("提示窗口");
+        record.operation = QStringLiteral("提示触发");
+        record.oldValue = QString();
+        record.newValue = historyText;
+        m_recorder->addRecord(record);
+    }
+
+    showToast(hintText, ToastKind::Warning);
+}
+
+void MainWindow::hideZeroSpeedOperationHintDialog()
+{
+    dismissToastByMessage(kRobotZeroSpeedHintText);
+    dismissToastByMessage(kAgvZeroSpeedHintText);
+}
+
+void MainWindow::maybeShowUnconfiguredStepValueHintForExternalKey(int keyNumber, bool pressed)
+{
+    if (!pressed) {
+        return;
+    }
+    if (m_stepModeUnknown || !m_stepModeEnabled) {
+        return;
+    }
+    if (!ui || !ui->StackedWidget) {
+        return;
+    }
+
+    const QWidget *currentPageWidget = ui->StackedWidget->currentWidget();
+    if (!currentPageWidget) {
+        return;
+    }
+
+    const QLineEdit *stepEdit = nullptr;
+    const QString pageObjectName = currentPageWidget->objectName();
+    if (pageObjectName == QStringLiteral("page_Robot")) {
+        if (!ui->TBtn_HomePage || !ui->TBtn_HomePage->isChecked()) {
+            return;
+        }
+        if (keyNumber < 1 || keyNumber > 10) {
+            return;
+        }
+        stepEdit = m_stepValueEdit;
+    } else if (pageObjectName == QStringLiteral("page_SixAxies")) {
+        if (keyNumber < 1 || keyNumber > 12) {
+            return;
+        }
+        stepEdit = findChild<QLineEdit*>(QStringLiteral("lineEdit_SixAxies_StepValue"));
+    } else {
+        return;
+    }
+
+    if (!stepEditValueIsEmptyOrZero(stepEdit)) {
+        return;
+    }
+
+    showUnconfiguredStepValueHintDialog();
+}
+
+void MainWindow::showUnconfiguredStepValueHintDialog()
+{
+    static const QString kHintText = QStringLiteral("当前未设置步进值");
+    static const QString kHistoryText = QStringLiteral("操作者在未设置步进值时操作");
+
+    if (m_recorder) {
+        OperationRecord record;
+        record.timestamp = QDateTime::currentDateTime();
+        record.pageName = QStringLiteral("提示系统");
+        record.controlName = QStringLiteral("步进值未设置操作提示");
+        record.controlType = QStringLiteral("提示窗口");
+        record.operation = QStringLiteral("提示触发");
+        record.oldValue = QString();
+        record.newValue = kHistoryText;
+        m_recorder->addRecord(record);
+    }
+
+    showToast(kHintText, ToastKind::Warning);
+}
+
+void MainWindow::hideUnconfiguredStepValueHintDialog()
+{
+    dismissToastByMessage(QStringLiteral("当前未设置步进值"));
+}
+
+bool MainWindow::maybeShowUnselectedStepModeHintForExternalKey(int keyNumber, bool pressed)
+{
+    if (!pressed || !m_stepModeUnknown) {
+        return false;
+    }
+    if (!ui || !ui->StackedWidget) {
+        return false;
+    }
+
+    const QWidget *currentPageWidget = ui->StackedWidget->currentWidget();
+    if (!currentPageWidget) {
+        return false;
+    }
+
+    const QString pageObjectName = currentPageWidget->objectName();
+    if (pageObjectName == QStringLiteral("page_Robot")) {
+        if (keyNumber < 1 || keyNumber > 10) {
+            return false;
+        }
+    } else if (pageObjectName == QStringLiteral("page_SixAxies")) {
+        if (keyNumber < 1 || keyNumber > 14) {
+            return false;
+        }
+    } else if (ui->StackedWidget->currentIndex() == 4) {
+        if (keyNumber != 13 && keyNumber != 14) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+
+    applyDefaultJogStepModeFromExternalKey();
+    showUnselectedStepModeHintDialog();
+    return true;
+}
+
+void MainWindow::showUnselectedStepModeHintDialog()
+{
+    if (m_recorder) {
+        OperationRecord record;
+        record.timestamp = QDateTime::currentDateTime();
+        record.pageName = QStringLiteral("提示系统");
+        record.controlName = QStringLiteral("步进点动未选择提示");
+        record.controlType = QStringLiteral("提示窗口");
+        record.operation = QStringLiteral("提示触发");
+        record.oldValue = QString();
+        record.newValue = kUnselectedStepModeHintText;
+        m_recorder->addRecord(record);
+    }
+
+    showToast(kUnselectedStepModeHintText, ToastKind::Warning);
+}
+
+void MainWindow::hideUnselectedStepModeHintDialog()
+{
+    dismissToastByMessage(kUnselectedStepModeHintText);
+}
+
+void MainWindow::applyDefaultJogStepModeFromExternalKey()
+{
+    m_stepModeUnknown = false;
+    m_stepModeEnabled = false;
+
+    if (ui && ui->TBtn_Stepmove) {
+        ui->TBtn_Stepmove->setText(QStringLiteral("点动模式"));
+        ui->TBtn_Stepmove->setToolTip(QStringLiteral("当前模式：点动模式"));
+    }
+
+    QLabel *runModeLabel = ui && ui->statusBar
+                               ? ui->statusBar->findChild<QLabel*>(QStringLiteral("statusBarRunModeLabel"))
+                               : nullptr;
+    if (runModeLabel) {
+        runModeLabel->setText(QStringLiteral("点动模式"));
+        runModeLabel->setStyleSheet(QStringLiteral("color: #00ccff; font-weight: bold; font-size: 11px;"));
+    }
+
+    if (ui && ui->StackedWidget) {
+        const int currentPage = ui->StackedWidget->currentIndex();
+        if (currentPage == 0) {
+            writeToMainDevice(501, 1);
+            qCDebug(lcMainWindow) << "外部按键自动选择：首页切换到点动模式，地址501写入1";
+        } else if (currentPage == 3) {
+            writeToMainDevice(600, 1);
+            qCDebug(lcMainWindow) << "外部按键自动选择：第四页切换到点动模式，地址600写入1";
+        }
+    }
+
+    updateFunctionSwitchVisuals();
+    updateStepTargetButtonsState();
+}
+
+bool MainWindow::maybeShowUnselectedMoveModeHintForExternalKey(int keyNumber, bool pressed)
+{
+    if (!pressed || !m_moveModeUnknown) {
+        return false;
+    }
+    if (!ui || !ui->StackedWidget) {
+        return false;
+    }
+
+    const QWidget *currentPageWidget = ui->StackedWidget->currentWidget();
+    if (!currentPageWidget) {
+        return false;
+    }
+
+    const QString pageObjectName = currentPageWidget->objectName();
+    if (pageObjectName == QStringLiteral("page_Robot")) {
+        if (keyNumber < 1 || keyNumber > 10) {
+            return false;
+        }
+    } else if (pageObjectName == QStringLiteral("page_SixAxies")) {
+        if (keyNumber < 1 || keyNumber > 14) {
+            return false;
+        }
+    } else if (ui->StackedWidget->currentIndex() == 4) {
+        if (keyNumber != 13 && keyNumber != 14) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+
+    applyDefaultJointMoveModeFromExternalKey();
+    showUnselectedMoveModeHintDialog();
+    return true;
+}
+
+void MainWindow::showUnselectedMoveModeHintDialog()
+{
+    if (m_recorder) {
+        OperationRecord record;
+        record.timestamp = QDateTime::currentDateTime();
+        record.pageName = QStringLiteral("提示系统");
+        record.controlName = QStringLiteral("坐标关节未选择提示");
+        record.controlType = QStringLiteral("提示窗口");
+        record.operation = QStringLiteral("提示触发");
+        record.oldValue = QString();
+        record.newValue = kUnselectedMoveModeHintText;
+        m_recorder->addRecord(record);
+    }
+
+    showToast(kUnselectedMoveModeHintText, ToastKind::Warning);
+}
+
+void MainWindow::hideUnselectedMoveModeHintDialog()
+{
+    dismissToastByMessage(kUnselectedMoveModeHintText);
+}
+
+void MainWindow::applyDefaultJointMoveModeFromExternalKey()
+{
+    m_moveModeUnknown = false;
+    m_isJointMode = true;
+
+    writeToMainDevice(525, 2);
+
+    if (ui && ui->TBtn_MoveMode) {
+        ui->TBtn_MoveMode->setText(QStringLiteral("关节模式"));
+    }
+
+    QLabel *moveModeLabel = ui && ui->statusBar
+                                ? ui->statusBar->findChild<QLabel*>(QStringLiteral("statusBarMoveModeLabel"))
+                                : nullptr;
+    if (moveModeLabel) {
+        moveModeLabel->setText(QStringLiteral("关节模式"));
+        moveModeLabel->setStyleSheet(QStringLiteral("color: #55ff55; font-weight: bold; font-size: 11px;"));
+    }
+
+    updateFunctionSwitchVisuals();
+    updateStepTargetButtonsState();
+}
+
+void MainWindow::showWirelessModeWarningDialog()
+{
+    showToast(kWirelessModeWarningText, ToastKind::Warning);
+}
+
+void MainWindow::hideWirelessModeWarningDialog()
+{
+    dismissToastByMessage(kWirelessModeWarningText);
+}
+
+void MainWindow::hideNonEmergencyPopups()
+{
+    hideAgvStationOfflineAlarm();
+    hideAgvDriveFaultAlarm();
+    hideAgvBatteryLowDialog();
+    dismissOperationHintToasts();
+    hideWirelessModeWarningDialog();
+    hideRobotLimitReachedDialog();
+    hideRobotWeightOverloadDialog();
 }

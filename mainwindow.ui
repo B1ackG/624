@@ -658,7 +658,7 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
        <string notr="true">background-color:</string>
       </property>
       <property name="currentIndex">
-       <number>2</number>
+       <number>0</number>
       </property>
       <widget class="QWidget" name="page_Robot">
        <widget class="QLabel" name="lab_Overall">
@@ -845,6 +845,116 @@ font: 800 italic 11pt &quot;Ubuntu Sans&quot;;</string>
           </widget>
          </item>
         </layout>
+       </widget>
+       <widget class="QWidget" name="widget_Main_1" native="true">
+        <property name="geometry">
+         <rect>
+          <x>730</x>
+          <y>60</y>
+          <width>150</width>
+          <height>150</height>
+         </rect>
+        </property>
+       </widget>
+       <widget class="QWidget" name="widget_Main_2" native="true">
+        <property name="geometry">
+         <rect>
+          <x>940</x>
+          <y>80</y>
+          <width>150</width>
+          <height>150</height>
+         </rect>
+        </property>
+       </widget>
+       <widget class="QWidget" name="widget_Main_3" native="true">
+        <property name="geometry">
+         <rect>
+          <x>650</x>
+          <y>80</y>
+          <width>150</width>
+          <height>150</height>
+         </rect>
+        </property>
+       </widget>
+       <widget class="QWidget" name="widget_Main_4" native="true">
+        <property name="geometry">
+         <rect>
+          <x>620</x>
+          <y>90</y>
+          <width>150</width>
+          <height>150</height>
+         </rect>
+        </property>
+       </widget>
+       <widget class="QWidget" name="widget_Main_5" native="true">
+        <property name="geometry">
+         <rect>
+          <x>660</x>
+          <y>80</y>
+          <width>150</width>
+          <height>150</height>
+         </rect>
+        </property>
+       </widget>
+       <widget class="QWidget" name="widget_Main_6" native="true">
+        <property name="geometry">
+         <rect>
+          <x>640</x>
+          <y>90</y>
+          <width>150</width>
+          <height>150</height>
+         </rect>
+        </property>
+       </widget>
+       <widget class="QWidget" name="widget_Main_7" native="true">
+        <property name="geometry">
+         <rect>
+          <x>670</x>
+          <y>80</y>
+          <width>150</width>
+          <height>150</height>
+         </rect>
+        </property>
+       </widget>
+       <widget class="QWidget" name="widget_Main_8" native="true">
+        <property name="geometry">
+         <rect>
+          <x>700</x>
+          <y>70</y>
+          <width>150</width>
+          <height>150</height>
+         </rect>
+        </property>
+       </widget>
+       <widget class="QWidget" name="widget_Main_9" native="true">
+        <property name="geometry">
+         <rect>
+          <x>710</x>
+          <y>80</y>
+          <width>150</width>
+          <height>150</height>
+         </rect>
+        </property>
+       </widget>
+       <widget class="QWidget" name="widget_Main_10" native="true">
+        <property name="geometry">
+         <rect>
+          <x>720</x>
+          <y>90</y>
+          <width>150</width>
+          <height>150</height>
+         </rect>
+        </property>
+       </widget>
+       <widget class="QWidget" name="widget_Main_11" native="true">
+        <property name="geometry">
+         <rect>
+          <x>700</x>
+          <y>100</y>
+          <width>150</width>
+          <height>150</height>
+         </rect>
+        </property>
        </widget>
       </widget>
       <widget class="QWidget" name="page_HistoryRecord">
@@ -1405,6 +1515,19 @@ font: 800 italic 11pt &quot;Ubuntu Sans&quot;;</string>
         </property>
         <property name="toolButtonStyle">
          <enum>Qt::ToolButtonTextBesideIcon</enum>
+        </property>
+       </widget>
+       <widget class="TechPushButton" name="techBtn_resetSixAxies">
+        <property name="geometry">
+         <rect>
+          <x>100</x>
+          <y>10</y>
+          <width>151</width>
+          <height>51</height>
+         </rect>
+        </property>
+        <property name="text">
+         <string>姿态回中</string>
         </property>
        </widget>
       </widget>

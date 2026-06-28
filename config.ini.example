@@ -1,0 +1,33 @@
+# 部署时复制为 config.ini（与可执行文件同目录）
+# 以下为六自由度页相关默认项；完整配置请参照 180 项目 config.ini 合并
+
+[ButtonVisibility]
+TBtn_SixAxies=true
+techBtn_resetSixAxies=true
+btnStepTargetSixAxis1=true
+btnStepTargetSixAxis2=true
+btnStepTargetSixAxis3=true
+btnStepTargetSixAxis4=true
+btnStepTargetSixAxis5=true
+btnStepTargetSixAxis6=true
+btnStepTargetSixAxis7=true
+robot_ArcGauge_SixAxis1=true
+robot_ArcGauge_SixAxis2=true
+robot_ArcGauge_SixAxis3=true
+robot_ArcGauge_SixAxis4=true
+robot_ArcGauge_SixAxis5=true
+robot_ArcGauge_SixAxis6=true
+
+[SliderLabelLimits]
+robot_ArcGauge_SixAxis1_min=-15
+robot_ArcGauge_SixAxis1_max=15
+robot_ArcGauge_SixAxis2_min=-15
+robot_ArcGauge_SixAxis2_max=15
+robot_ArcGauge_SixAxis3_min=-12
+robot_ArcGauge_SixAxis3_max=12
+robot_ArcGauge_SixAxis4_min=-110
+robot_ArcGauge_SixAxis4_max=110
+robot_ArcGauge_SixAxis5_min=-110
+robot_ArcGauge_SixAxis5_max=110
+robot_ArcGauge_SixAxis6_min=-90
+robot_ArcGauge_SixAxis6_max=90

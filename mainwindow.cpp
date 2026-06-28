@@ -826,6 +826,35 @@ void MainWindow::setupControlConnections()
     } else {
         qWarning() << "未找到btn_ForceControl按钮";
     }
+
+    if (ui && ui->techBtn_resetSixAxies) {
+        connect(ui->techBtn_resetSixAxies, &TechPushButton::clicked, this, [this]() {
+            if (!isFeatureEnabled("modbus_main", "modbus_main.read_enabled")) {
+                showNotification(QStringLiteral("Main Modbus 读功能已关闭"));
+                return;
+            }
+            if (!isFeatureEnabled("modbus_main", "modbus_main.write_enabled")) {
+                showModbusWriteDisabledToast();
+                return;
+            }
+            if (!MainDeviceModbusApi::isReady(m_modbusManager)) {
+                showNotification(QStringLiteral("主控 Modbus 未连接"));
+                return;
+            }
+            quint16 cur = 0;
+            if (!m_modbusManager->readSingleRegister(615, cur)) {
+                qWarning() << "[六轴复位] 同步读取寄存器615失败";
+                showNotification(QStringLiteral("读取寄存器615失败"));
+                return;
+            }
+            constexpr int kBit = 1;
+            const quint16 next = static_cast<quint16>(cur | (static_cast<quint16>(1u) << kBit));
+            writeToMainDevice(615, next);
+            qCDebug(lcMainWindow) << "[六轴复位] 615: 原值" << cur << "→ 写入" << next << "(bit" << kBit << "=1)";
+        });
+    } else {
+        qWarning() << "未找到 techBtn_resetSixAxies 按钮";
+    }
 }
 
 void MainWindow::setupSubsystemConnections()
@@ -1284,20 +1313,31 @@ void MainWindow::initSpeedGaugeUI()
         QWidget* placeholder;
         QString name;
         QString label;
+        QString secondLabel;
         QString suffix;
         double min;
         double max;
         int precision;
     };
 
-    // J1~J4 环形仪表原占位 widget_test1~4 已从 UI 移除；数值仍通过 TechSliderLabel / Modbus 更新。
     QList<ArcConfig> configs = {
-        {ui->widget_SixAxies_1, "robot_ArcGauge_SixAxis1", "RX", "°", -15, 15, 2},
-        {ui->widget_SixAxies_2, "robot_ArcGauge_SixAxis2", "RY", "°", -15, 15, 2},
-        {ui->widget_SixAxies_3, "robot_ArcGauge_SixAxis3", "RZ", "°", -12, 12, 2},
-        {ui->widget_SixAxies_4, "robot_ArcGauge_SixAxis4", "X", "mm", -110, 110, 2},
-        {ui->widget_SixAxies_5, "robot_ArcGauge_SixAxis5", "Y", "mm", -110, 110, 2},
-        {ui->widget_SixAxies_6, "robot_ArcGauge_SixAxis6", "Z", "mm", -90, 90, 2}
+        {ui->widget_Main_1, "main_ArcGauge_Status1", "旋转龙门轴实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_2, "main_ArcGauge_Status2", "主导轨实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_3, "main_ArcGauge_Status3", "子导轨实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_4, "main_ArcGauge_Status4", "顶升1龙门实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_5, "main_ArcGauge_Status5", "顶升2龙门实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_6, "main_ArcGauge_Status6", "平台横移1实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_7, "main_ArcGauge_Status7", "平台横移2实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_8, "main_ArcGauge_Status8", "拧紧1X轴实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_9, "main_ArcGauge_Status9", "拧紧1Y轴实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_10, "main_ArcGauge_Status10", "拧紧2X轴实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_11, "main_ArcGauge_Status11", "拧紧2Y轴实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
+        {ui->widget_SixAxies_1, "robot_ArcGauge_SixAxis1", "RX", QString(), "°", -15, 15, 2},
+        {ui->widget_SixAxies_2, "robot_ArcGauge_SixAxis2", "RY", QString(), "°", -15, 15, 2},
+        {ui->widget_SixAxies_3, "robot_ArcGauge_SixAxis3", "RZ", QString(), "°", -12, 12, 2},
+        {ui->widget_SixAxies_4, "robot_ArcGauge_SixAxis4", "X", QString(), "mm", -110, 110, 2},
+        {ui->widget_SixAxies_5, "robot_ArcGauge_SixAxis5", "Y", QString(), "mm", -110, 110, 2},
+        {ui->widget_SixAxies_6, "robot_ArcGauge_SixAxis6", "Z", QString(), "mm", -90, 90, 2}
     };
 
     for (auto &cfg : configs) {
@@ -1309,6 +1349,9 @@ void MainWindow::initSpeedGaugeUI()
             }
             if (!rangeCfg.labelText.isEmpty()) {
                 cfg.label = rangeCfg.labelText;
+            }
+            if (!rangeCfg.secondLabelText.isEmpty()) {
+                cfg.secondLabel = rangeCfg.secondLabelText;
             }
             if (!rangeCfg.suffix.isEmpty()) {
                 cfg.suffix = rangeCfg.suffix;
@@ -1342,11 +1385,13 @@ void MainWindow::initSpeedGaugeUI()
             }
             
             arcGauge->setLabelText(cfg.label);
+            arcGauge->setSecondLabelText(cfg.secondLabel);
             arcGauge->setSuffix(cfg.suffix);
             arcGauge->setPrecision(cfg.precision);
             
             cfg.placeholder->hide();
             arcGauge->show();
+            arcGauge->raise();
 
             // 存入映射表，Key 使用规范化后的名称
             m_arcGauges[cfg.name] = arcGauge;
@@ -4025,6 +4070,8 @@ void MainWindow::pollModbusVariables()
 static QMap<int, quint16> g_registerCache;
 /** 六自由度 73~84：来自 AGV Modbus（默认 m_agvHost / 192.168.0.131），与主设备寄存器缓存分离 */
 static QMap<int, quint16> g_sixAxisRegisterCache;
+/** Main 页面实际状态反馈 250~293：来自 AGV Modbus，每4个寄存器拼double。 */
+static QMap<int, quint16> g_mainStatusRegisterCache;
 
 void MainWindow::updateSliderLabelValue(const QString& labelName, float value)
 {
@@ -4118,6 +4165,57 @@ void MainWindow::refreshSixAxisDisplaysFromAgvRegisters(int address)
             axisValue *= 1000.0f;
         }
         updateSliderLabelValue(gaugeName, axisValue);
+    }
+}
+
+void MainWindow::refreshMainStatusDisplaysFromAgvRegisters(int address)
+{
+    if (address < 250 || address > 293) {
+        return;
+    }
+
+    static const struct {
+        int startAddr;
+        const char *gaugeName;
+    } mainStatusRegs[] = {
+        {250, "main_ArcGauge_Status1"},
+        {254, "main_ArcGauge_Status2"},
+        {258, "main_ArcGauge_Status3"},
+        {262, "main_ArcGauge_Status4"},
+        {266, "main_ArcGauge_Status5"},
+        {270, "main_ArcGauge_Status6"},
+        {274, "main_ArcGauge_Status7"},
+        {278, "main_ArcGauge_Status8"},
+        {282, "main_ArcGauge_Status9"},
+        {286, "main_ArcGauge_Status10"},
+        {290, "main_ArcGauge_Status11"}
+    };
+
+    for (const auto &item : mainStatusRegs) {
+        if (address < item.startAddr || address > item.startAddr + 3) {
+            continue;
+        }
+
+        bool ready = true;
+        for (int i = 0; i < 4; ++i) {
+            if (!g_mainStatusRegisterCache.contains(item.startAddr + i)) {
+                ready = false;
+                break;
+            }
+        }
+        if (!ready) {
+            continue;
+        }
+
+        const double value = registersToDoubleDCBAFEHG(
+            g_mainStatusRegisterCache[item.startAddr],
+            g_mainStatusRegisterCache[item.startAddr + 1],
+            g_mainStatusRegisterCache[item.startAddr + 2],
+            g_mainStatusRegisterCache[item.startAddr + 3]);
+        const QString gaugeName = QString::fromLatin1(item.gaugeName);
+        if (TechArcGauge *gauge = m_arcGauges.value(gaugeName, nullptr)) {
+            gauge->setValue(value);
+        }
     }
 }
 
@@ -4322,142 +4420,6 @@ void MainWindow::onModbusRegisterValueChanged(int address, quint16 value)
         }
     }
 
-    if (address == 102) {
-        const bool positiveLimitReached = (((value >> 2) & 0x01) == 1);
-        const bool negativeLimitReached = (((value >> 3) & 0x01) == 1);
-
-        if (positiveLimitReached != m_robotPositiveLimit102Bit2Flag) {
-            m_robotPositiveLimit102Bit2Flag = positiveLimitReached;
-            if (positiveLimitReached) {
-                showRobotLimitReachedDialog(QStringLiteral("正限位到达"));
-            }
-        }
-
-        if (negativeLimitReached != m_robotNegativeLimit102Bit3Flag) {
-            m_robotNegativeLimit102Bit3Flag = negativeLimitReached;
-            if (negativeLimitReached) {
-                showRobotLimitReachedDialog(QStringLiteral("负限位到达"));
-            }
-        }
-    }
-
-
-
-    // ============ 新增：处理大六维力寄存器（612-623） ============
-    if (address >= 612 && address <= 623) {
-        // 调试输出：确认收到大六维力数据
-         qCDebug(lcMainWindow) << "收到大六维力寄存器数据 - 地址:" << address << "值:" << value;
-        
-        // 定义地址到大六维力标签的映射
-        static QMap<int, QString> bigForceAddressToLabelMap = {
-            {612, "FX"}, {613, "FX"},
-            {614, "FY"}, {615, "FY"},
-            {616, "FZ"}, {617, "FZ"},
-            {618, "MX"}, {619, "MX"},
-            {620, "MY"}, {621, "MY"},
-            {622, "MZ"}, {623, "MZ"}
-        };
-
-        if (bigForceAddressToLabelMap.contains(address)) {
-            QString labelName = bigForceAddressToLabelMap[address];
-
-            // 获取对应的寄存器对地址
-            int highAddr, lowAddr;
-            if (labelName == "FX") {
-                highAddr = 612; lowAddr = 613;
-            } else if (labelName == "FY") {
-                highAddr = 614; lowAddr = 615;
-            } else if (labelName == "FZ") {
-                highAddr = 616; lowAddr = 617;
-            } else if (labelName == "MX") {
-                highAddr = 618; lowAddr = 619;
-            } else if (labelName == "MY") {
-                highAddr = 620; lowAddr = 621;
-            } else {  // MZ
-                highAddr = 622; lowAddr = 623;
-            }
-
-            // 更新寄存器缓存
-            static QMap<int, quint16> bigForceRegisterCache;
-            bigForceRegisterCache[address] = value;
-
-            // 只有当两个寄存器都有值时才计算
-            if (bigForceRegisterCache.contains(highAddr) && bigForceRegisterCache.contains(lowAddr)) {
-                quint16 high = bigForceRegisterCache[highAddr];
-                quint16 low = bigForceRegisterCache[lowAddr];
-
-                float floatValue = registersToFloat(high, low);
-
-                // 调试输出
-                static int debugCount = 0;
-                if (debugCount++ % 6 == 0) // 减少刷屏，每6次（大约一组）打印一次
-                   qCDebug(lcMainWindow) << "【大" << labelName << "】" << "值:" << floatValue << " (Raw: " << high << "," << low << ")";
-
-                // 更新标签显示
-                updateBigForceLabel(labelName, floatValue);
-            }
-        }
-    }
-
-    // ============ 新增：处理小六维力寄存器（624-635） ============
-    if (address >= 624 && address <= 635) {
-        
-        // 调试输出：确认收到小六维力数据
-        // qCDebug(lcMainWindow) << "收到小六维力寄存器数据 - 地址:" << address << "值:" << value;
-
-        // 定义地址到小六维力标签的映射
-        static QMap<int, QString> smallForceAddressToLabelMap = {
-            {624, "FX"}, {625, "FX"},
-            {626, "FY"}, {627, "FY"},
-            {628, "FZ"}, {629, "FZ"},
-            {630, "MX"}, {631, "MX"},
-            {632, "MY"}, {633, "MY"},
-            {634, "MZ"}, {635, "MZ"}
-        };
-
-        if (smallForceAddressToLabelMap.contains(address)) {
-            QString labelName = smallForceAddressToLabelMap[address];
-
-            // 获取对应的寄存器对地址
-            int highAddr, lowAddr;
-            if (labelName == "FX") {
-                highAddr = 624; lowAddr = 625;
-            } else if (labelName == "FY") {
-                highAddr = 626; lowAddr = 627;
-            } else if (labelName == "FZ") {
-                highAddr = 628; lowAddr = 629;
-            } else if (labelName == "MX") {
-                highAddr = 630; lowAddr = 631;
-            } else if (labelName == "MY") {
-                highAddr = 632; lowAddr = 633;
-            } else {  // MZ
-                highAddr = 634; lowAddr = 635;
-            }
-
-            // 更新寄存器缓存
-            static QMap<int, quint16> smallForceRegisterCache;
-            smallForceRegisterCache[address] = value;
-
-            // 只有当两个寄存器都有值时才计算
-            if (smallForceRegisterCache.contains(highAddr) && smallForceRegisterCache.contains(lowAddr)) {
-                quint16 high = smallForceRegisterCache[highAddr];
-                quint16 low = smallForceRegisterCache[lowAddr];
-
-                float floatValue = registersToFloat(high, low);
-
-                // 调试输出
-                static int smallDebugCount = 0;
-                if (smallDebugCount++ % 6 == 0)
-                   qCDebug(lcMainWindow) << "【小" << labelName << "】"
-                            << "高位(0x" << QString::number(high, 16).toUpper() << ")"
-                            << "低位(0x" << QString::number(low, 16).toUpper() << ")"
-                            << "值:" << floatValue;
-
-                // 更新标签显示
-                updateSmallForceLabel(labelName, floatValue);
-            }
-        }
-    }
 }
 
 void MainWindow::syncStepModeUiByCurrentPage()
@@ -4786,6 +4748,27 @@ void MainWindow::setupSliderLabelConfigs()
         1                    // 精度：1位小数
     };
 
+    auto addArcGaugeRangeOnly = [&](const QString &key, const QString &label, const QString &suffix,
+                                    double minVal, double maxVal, int precision) {
+        m_sliderLabelConfigs[key] = {
+            label, suffix, minVal, maxVal, 0.0, suffix,
+            -1, -1, -1, -1, false, {}, precision
+        };
+    };
+    addArcGaugeRangeOnly(QStringLiteral("robot_ArcGauge_SixAxis1"), QStringLiteral("RX"), QStringLiteral("°"), -15.0, 15.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("robot_ArcGauge_SixAxis2"), QStringLiteral("RY"), QStringLiteral("°"), -15.0, 15.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("robot_ArcGauge_SixAxis3"), QStringLiteral("RZ"), QStringLiteral("°"), -12.0, 12.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("robot_ArcGauge_SixAxis4"), QStringLiteral("X"), QStringLiteral("mm"), -110.0, 110.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("robot_ArcGauge_SixAxis5"), QStringLiteral("Y"), QStringLiteral("mm"), -110.0, 110.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("robot_ArcGauge_SixAxis6"), QStringLiteral("Z"), QStringLiteral("mm"), -90.0, 90.0, 2);
+
+    m_sliderLabelConfigs["robot_ArcGauge_SixAxis1"].secondLabelText = QStringLiteral("绕X轴旋转");
+    m_sliderLabelConfigs["robot_ArcGauge_SixAxis2"].secondLabelText = QStringLiteral("绕Y轴旋转");
+    m_sliderLabelConfigs["robot_ArcGauge_SixAxis3"].secondLabelText = QStringLiteral("绕Z轴旋转");
+    m_sliderLabelConfigs["robot_ArcGauge_SixAxis4"].secondLabelText = QStringLiteral("X轴位移");
+    m_sliderLabelConfigs["robot_ArcGauge_SixAxis5"].secondLabelText = QStringLiteral("Y轴位移");
+    m_sliderLabelConfigs["robot_ArcGauge_SixAxis6"].secondLabelText = QStringLiteral("Z轴位移");
+
     qCDebug(lcMainWindow) << "SliderLabel配置初始化完成";
     qCDebug(lcMainWindow) << "每个控件都需要在以下页面中查找匹配:" << allTargetPages;
 }
@@ -4953,6 +4936,12 @@ void MainWindow::setupAGVModbus()
                     refreshSixAxisDisplaysFromAgvRegisters(address);
                 }
 
+                // Main 页面实际状态反馈 250~293：AGV 每4个寄存器拼一个 double。
+                if (address >= 250 && address <= 293) {
+                    g_mainStatusRegisterCache[address] = value;
+                    refreshMainStatusDisplaysFromAgvRegisters(address);
+                }
+
                 // 第四页点动/步进：寄存器 600~601 仅在 AGV（m_agvHost）上读写；回填 g_registerCache 供 syncStepModeUiByCurrentPage 使用
                 if (address == 600 || address == 601) {
                     g_registerCache[address] = value;
@@ -5051,6 +5040,25 @@ void MainWindow::setupAGVModbus()
                     handleAGVRegister51Alerts(value);
 
                     syncAGVParkingStateFromRegister51(value);
+                }
+
+                if (address == 130) {
+                    const bool positiveLimitReached = (((value >> 2) & 0x01) == 1);
+                    const bool negativeLimitReached = (((value >> 3) & 0x01) == 1);
+
+                    if (positiveLimitReached != m_robotPositiveLimit102Bit2Flag) {
+                        m_robotPositiveLimit102Bit2Flag = positiveLimitReached;
+                        if (positiveLimitReached) {
+                            showRobotLimitReachedDialog(QStringLiteral("正限位到达"));
+                        }
+                    }
+
+                    if (negativeLimitReached != m_robotNegativeLimit102Bit3Flag) {
+                        m_robotNegativeLimit102Bit3Flag = negativeLimitReached;
+                        if (negativeLimitReached) {
+                            showRobotLimitReachedDialog(QStringLiteral("负限位到达"));
+                        }
+                    }
                 }
 
                 if (address == 155) {
@@ -5262,6 +5270,8 @@ void MainWindow::onAGVModbusConnected()
             m_agvModbusManager->readMultipleRegisters(51, 1);
             m_agvModbusManager->readMultipleRegisters(153, 2);
             m_agvModbusManager->readMultipleRegisters(73, 12);
+            m_agvModbusManager->readMultipleRegisters(130, 1);
+            m_agvModbusManager->readMultipleRegisters(250, 44);
             m_agvModbusManager->readMultipleRegisters(600, 2);
             m_agvModbusManager->readMultipleRegisters(613, 3);
         });
@@ -7417,40 +7427,15 @@ void MainWindow::setupForceReading()
 
 void MainWindow::setupBigForceReading()
 {
-    // 立即读取一次
-    readBigForceRegisters();
-
-    // 每500毫秒读取一次（与原有浮点数读取保持相同频率）
-    QTimer::singleShot(500, this, [this]() {
-        if (m_modbusManager && m_modbusManager->isConnected()) {
-            readBigForceRegisters();
-            // 继续定时读取
-            QTimer::singleShot(500, this, [this]() { setupBigForceReading(); });
-        } else {
-            // Modbus未连接，等待2秒后重试
-            QTimer::singleShot(2000, this, [this]() { setupBigForceReading(); });
-        }
-    });
+    qCDebug(lcMainWindow) << "大六维力读取已禁用";
 }
 void MainWindow::readBigForceRegisters()
 {
-    if (!MainDeviceModbusApi::isReady(m_modbusManager)) {
-        qCDebug(lcMainWindow) << "Modbus未连接，无法读取大六维力数据";
-        return;
-    }
-
-    // 读取612-623地址（12个寄存器，6个浮点数）
-    MainDeviceModbusApi::readHoldingRegisters(m_modbusManager, 612, 12);
+    qCDebug(lcMainWindow) << "大六维力寄存器612~623读取已禁用";
 }
 void MainWindow::readSmallForceRegisters()
 {
-    if (!MainDeviceModbusApi::isReady(m_modbusManager)) {
-        qCDebug(lcMainWindow) << "Modbus未连接，无法读取小六维力数据";
-        return;
-    }
-
-    // 读取624-635地址（12个寄存器，6个浮点数）
-    MainDeviceModbusApi::readHoldingRegisters(m_modbusManager, 624, 12);
+    qCDebug(lcMainWindow) << "小六维力寄存器624~635读取已禁用";
 }
 void MainWindow::updateBigForceLabel(const QString& labelName, float value)
 {

@@ -1009,9 +1009,10 @@ private:
         double defaultValue; QString suffix;
         int modbusAddress1; int modbusAddress2; int modbusAddress3; int modbusAddress4;
         bool isMainPage; QStringList copyPages; int precision = 0;
-        
+
         bool isSumMode = false;
         int sumAddress[4] = {-1, -1, -1, -1};
+        QString secondLabelText;
     };
 public:
     QMap<QString, SliderLabelConfig> m_sliderLabelConfigs;
@@ -1033,6 +1034,8 @@ private:
 
     /** @brief 根据 AGV（默认 192.168.0.131）寄存器缓存刷新六自由度仪表（73~84） */
     void refreshSixAxisDisplaysFromAgvRegisters(int changedAddress);
+    /** @brief 根据 AGV 寄存器缓存刷新 Main 页面实际状态反馈仪表（250~293） */
+    void refreshMainStatusDisplaysFromAgvRegisters(int changedAddress);
     
     /** @brief 处理 AGV 按键动作 */
     void handleAGVKeyAction(int keyNumber, bool pressed);

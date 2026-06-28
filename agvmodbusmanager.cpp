@@ -436,6 +436,8 @@ void AGVModbusManager::pollRegisters()
     // 组8: 151-152 (X/Y 倾角)
     // 组9: 73-84 (六自由度显示，与 MainWindow 六轴页同步)
     // 组10: 600-601 (第四页点动/步进)；613-615 (六轴点动/步进命令通道读回，不回填 g_registerCache，避免与主设备大力 FY 冲突)
+    // 组11: 130  (机械臂正/负限位：bit2/bit3)
+    // 组12: 250-293 (Main 页面 11 组实际状态反馈，每4个寄存器拼double)
     static int pollGroup = 0;
 
     switch (pollGroup) {
@@ -473,11 +475,17 @@ void AGVModbusManager::pollRegisters()
         readMultipleRegisters(600, 2);
         readMultipleRegisters(613, 3);
         break;
+    case 11:
+        readMultipleRegisters(130, 1);
+        break;
+    case 12:
+        readMultipleRegisters(250, 44);
+        break;
     default:
         break;
     }
 
-    pollGroup = (pollGroup + 1) % 11;
+    pollGroup = (pollGroup + 1) % 13;
 }
 
 void AGVModbusManager::readMultipleRegisters(int startAddress, int count)

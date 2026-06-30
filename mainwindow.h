@@ -28,6 +28,8 @@
 #include "modbusthreadmanager.h"
 #include "techsliderlabel.h"
 #include "techarcgauge.h"
+#include "techzonepanel.h"
+#include "techchamfertoolbutton.h"
 #include "speedmodeselector.h"
 #include "modbusvariables.h"
 #include "agvmodbusmanager.h"
@@ -169,6 +171,8 @@ public:
     void setupStyles();
     /** @brief 刷新功能开关组按钮视觉状态 */
     void updateFunctionSwitchVisuals();
+    /** @brief 刷新页面导航按钮的倒角配色 */
+    void updateNavigationButtonVisuals();
     /** @brief 初始化并管理界面动画 */
     void setupAnimations();
     /** @brief 设置技术按键边框样式 */
@@ -519,6 +523,7 @@ private slots:
 
     /** @brief 根据寄存器155同步转向模式按钮与状态栏 */
     void syncAGVSteeringModeFromRegister155(quint16 value);
+    void initializeSpeedGaugeRoot(QQuickItem *rootItem);
 
     /** @brief 更新状态栏时间和日期 */
     void updateStatusBarTime();
@@ -576,6 +581,10 @@ private:
     PoseProvider *m_poseProvider = nullptr;
     FeatureSwitchManager *m_featureSwitchManager = nullptr;
     FeatureSwitchWidget *m_featureSwitchWidget = nullptr;
+    QWidget *m_pageNavigationPopup = nullptr;
+    QWidget *m_controlModePopup = nullptr;
+    TechChamferToolButton *m_pageNavigationMenuButton = nullptr;
+    TechChamferToolButton *m_controlModeMenuButton = nullptr;
 
     // ----- 核心与系统 -----
     QThread *m_enableButtonThread;
@@ -714,6 +723,34 @@ private:
     QString m_tcpServerHost = "192.168.1.70";
     QString m_remoteSimulatorHost = "192.168.1.70";
 
+    struct AgvSpeedGaugeState {
+        bool touchFront = false;
+        bool touchBack = false;
+        bool touchLeft = false;
+        bool touchRight = false;
+        int avoidFrontState = 0;
+        int avoidBackState = 0;
+        int avoidLeftState = 0;
+        int avoidRightState = 0;
+        QString statusText = QStringLiteral("正常");
+
+        bool operator==(const AgvSpeedGaugeState &other) const
+        {
+            return touchFront == other.touchFront
+                && touchBack == other.touchBack
+                && touchLeft == other.touchLeft
+                && touchRight == other.touchRight
+                && avoidFrontState == other.avoidFrontState
+                && avoidBackState == other.avoidBackState
+                && avoidLeftState == other.avoidLeftState
+                && avoidRightState == other.avoidRightState
+                && statusText == other.statusText;
+        }
+    };
+
+    AgvSpeedGaugeState currentAgvSpeedGaugeState() const;
+    void applyAgvSpeedGaugeState(const AgvSpeedGaugeState &state, bool force = false);
+
     // ----- 其他组件与 UI 指针缓存 -----
     TechVirtualKeyboard *m_virtualKeyboard;
     MatrixKeyThreadManager *m_keyManager;
@@ -721,6 +758,18 @@ private:
     SteeringMode m_lastSteeringMode = STEER_FRONT_BACK;
     SpeedModeSelector *m_speedModeSelector;
     QQuickWidget *m_speedGaugeQml = nullptr;  // 使用 QML 版本的速度仪表
+    bool m_hasLastAgvSpeed = false;
+    qreal m_lastAgvSpeed = 0.0;
+    bool m_agvGaugeTouchFront = false;
+    bool m_agvGaugeTouchBack = false;
+    bool m_agvGaugeTouchLeft = false;
+    bool m_agvGaugeTouchRight = false;
+    bool m_agvGaugeAvoidFrontSlow = false;
+    bool m_agvGaugeAvoidFrontStop = false;
+    bool m_agvGaugeAvoidBackSlow = false;
+    bool m_agvGaugeAvoidBackStop = false;
+    bool m_hasLastAgvSpeedGaugeState = false;
+    AgvSpeedGaugeState m_lastAgvSpeedGaugeState;
     QQuickWidget *m_historyListQml = nullptr;  // 使用 QML 版本操作记录列表
     QElapsedTimer m_appSessionUptimeTimer;
     QTimer *m_historyRuntimeUpdateTimer = nullptr;
@@ -742,6 +791,7 @@ private:
     QVector<TechSliderLabel*> m_sliderLabels;
     QMap<QString, TechSliderLabel*> m_sliderLabelInstances;
     QMap<QString, TechArcGauge*> m_arcGauges;
+    QVector<TechZonePanel*> m_contentZonePanels;
     QMap<QString, QVector<TechSliderLabel*>> m_pageSliders;
     QToolButton *m_btnStepMove = nullptr;
     QButtonGroup *m_stepTargetGroup = nullptr;
@@ -920,6 +970,14 @@ private:
     /** @brief 连接子系统状态反馈信号 */
     void setupSubsystemConnections();
 
+    /** @brief 初始化底部折叠式导航与控制模式面板 */
+    void setupCollapsibleControlPanels();
+    void togglePageNavigationPanel();
+    void toggleControlModePanel();
+    void hideCollapsibleControlPanels();
+    void repositionCollapsibleControlPanels();
+    void positionCollapsiblePanel(QWidget *panel, QToolButton *anchorButton);
+
     /** @brief 配置管理员密码页面 */
     void setupAdminPasswordPage();
 
@@ -1034,8 +1092,10 @@ private:
 
     /** @brief 根据 AGV（默认 192.168.0.131）寄存器缓存刷新六自由度仪表（73~84） */
     void refreshSixAxisDisplaysFromAgvRegisters(int changedAddress);
-    /** @brief 根据 AGV 寄存器缓存刷新 Main 页面实际状态反馈仪表（250~293） */
+    /** @brief 根据 AGV 寄存器缓存刷新 Main 页面状态仪表位置（250~293） */
     void refreshMainStatusDisplaysFromAgvRegisters(int changedAddress);
+    /** @brief 根据 AGV 寄存器缓存刷新 Main 页面状态仪表速度（40~83） */
+    void refreshMainStatusSpeedFromAgvRegisters(int changedAddress);
     
     /** @brief 处理 AGV 按键动作 */
     void handleAGVKeyAction(int keyNumber, bool pressed);

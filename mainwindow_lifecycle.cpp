@@ -380,6 +380,8 @@ void MainWindow::initUI()
     if (isBigFeatureEnabled("tcp_transmission")) {
         setupTcpTransmissionUI();
     }
+
+    setupTechBorders();
 }
 
 void MainWindow::modbusInit()

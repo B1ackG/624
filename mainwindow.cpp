@@ -29,7 +29,9 @@ Q_LOGGING_CATEGORY(lcMainWindow, "app.mainwindow")
 #include <QSettings>
 #include <QToolTip>
 #include <QButtonGroup>
+#include <QFrame>
 #include <QGuiApplication>
+#include <QGridLayout>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -111,6 +113,16 @@ const QString kUnselectedStepModeHintText =
 const QString kUnselectedMoveModeHintText =
     QStringLiteral("未选择坐标或者关节模式，将自动选择关节模式");
 
+void initChamferButtonTheme(TechChamferToolButton *button)
+{
+    if (!button) {
+        return;
+    }
+    button->setFillColor(QColor(8, 18, 32, 173));
+    button->setBorderColor(QColor(0, 220, 255, 180));
+    button->setCheckedFillColor(QColor(0, 130, 200, 224));
+    button->setCheckedBorderColor(QColor(120, 240, 255, 255));
+}
 
 bool isDescendantOfWidget(const QWidget *widget, const QWidget *ancestor)
 {
@@ -643,10 +655,258 @@ void MainWindow::applySliderLabelRuntimeSettings()
 // 信号槽连接
 void MainWindow::setupConnections()
 {
+    setupCollapsibleControlPanels();
     setupNavigationConnections();
     setupRecordAndPermissionConnections();
     setupControlConnections();
     setupSubsystemConnections();
+}
+
+void MainWindow::setupCollapsibleControlPanels()
+{
+    if (!ui || !ui->centralwidget || m_pageNavigationPopup || m_controlModePopup) {
+        repositionCollapsibleControlPanels();
+        return;
+    }
+
+    if (ui->gridLayout && ui->groupBox_2 && ui->groupBox_4) {
+        // Keep the always-visible safety switch inside the main content boundary.
+        ui->gridLayout->removeWidget(ui->groupBox_2);
+        ui->gridLayout->removeWidget(ui->groupBox_4);
+        ui->gridLayout->addWidget(ui->groupBox_2, 6, 5, 1, 4);
+        ui->gridLayout->addWidget(ui->groupBox_4, 6, 9, 1, 2);
+    }
+
+    auto makeMenuButton = [](QWidget *parent,
+                             const QString &objectName,
+                             const QString &text,
+                             const QString &iconPath) {
+        auto *button = new TechChamferToolButton(parent);
+        button->setObjectName(objectName);
+        button->setText(text);
+        button->setIcon(QIcon(iconPath));
+        button->setIconSize(QSize(24, 24));
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setCheckable(true);
+        button->setMinimumHeight(46);
+        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        initChamferButtonTheme(button);
+        return button;
+    };
+
+    auto makePopup = [this](const QString &objectName) {
+        auto *panel = new QFrame(ui->centralwidget);
+        panel->setObjectName(objectName);
+        panel->setFrameShape(QFrame::StyledPanel);
+        panel->setAutoFillBackground(false);
+        panel->setStyleSheet(QStringLiteral(
+            "QFrame#%1 {"
+            "  background: rgba(8, 24, 38, 0.96);"
+            "  border: 1px solid rgba(0, 200, 255, 0.85);"
+            "  border-radius: 10px;"
+            "}"
+        ).arg(objectName));
+        auto *layout = new QHBoxLayout(panel);
+        layout->setContentsMargins(10, 8, 10, 8);
+        layout->setSpacing(8);
+        panel->hide();
+        return panel;
+    };
+
+    auto moveButtonsToPopup = [](QLayout *sourceLayout,
+                                 QWidget *popup,
+                                 const QList<TechChamferToolButton*> &buttons) {
+        auto *targetLayout = qobject_cast<QHBoxLayout*>(popup->layout());
+        if (!targetLayout) {
+            return;
+        }
+
+        for (TechChamferToolButton *button : buttons) {
+            if (!button) {
+                continue;
+            }
+            if (sourceLayout) {
+                sourceLayout->removeWidget(button);
+            }
+            button->setParent(popup);
+            button->setMinimumWidth(112);
+            button->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+            initChamferButtonTheme(button);
+            targetLayout->addWidget(button);
+        }
+    };
+
+    m_pageNavigationPopup = makePopup(QStringLiteral("pageNavigationPopup"));
+    moveButtonsToPopup(ui->groupBox ? ui->groupBox->layout() : nullptr,
+                       m_pageNavigationPopup,
+                       {ui->TBtn_HomePage, ui->TBtn_PermissionPage,
+                        ui->TBtn_SixAxies, ui->TBtn_HistoryRecord});
+
+    if (auto *layout = qobject_cast<QHBoxLayout*>(ui->groupBox ? ui->groupBox->layout() : nullptr)) {
+        m_pageNavigationMenuButton = makeMenuButton(ui->groupBox,
+                                                    QStringLiteral("TBtn_PageNavMenu"),
+                                                    QStringLiteral("页面导航"),
+                                                    QStringLiteral(":/Picture/home2.png"));
+        layout->addWidget(m_pageNavigationMenuButton);
+        connect(m_pageNavigationMenuButton, &QToolButton::clicked,
+                this, &MainWindow::togglePageNavigationPanel);
+    }
+
+    m_controlModePopup = makePopup(QStringLiteral("controlModePopup"));
+    moveButtonsToPopup(ui->groupBox_2 ? ui->groupBox_2->layout() : nullptr,
+                       m_controlModePopup,
+                       {ui->TBtn_Stepmove, ui->TBtn_ControlMode});
+    moveButtonsToPopup(nullptr,
+                       m_controlModePopup,
+                       {ui->TBtn_MoveMode});
+
+    if (auto *layout = qobject_cast<QHBoxLayout*>(ui->groupBox_2 ? ui->groupBox_2->layout() : nullptr)) {
+        m_controlModeMenuButton = makeMenuButton(ui->groupBox_2,
+                                                 QStringLiteral("TBtn_ControlModeMenu"),
+                                                 QStringLiteral("控制模式"),
+                                                 QStringLiteral(":/Picture/ModeSwitch.png"));
+        layout->addWidget(m_controlModeMenuButton);
+        connect(m_controlModeMenuButton, &QToolButton::clicked,
+                this, &MainWindow::toggleControlModePanel);
+    }
+
+    const QList<QToolButton*> closeAfterNavClick = {
+        ui->TBtn_HomePage,
+        ui->TBtn_PermissionPage,
+        ui->TBtn_SixAxies,
+        ui->TBtn_HistoryRecord
+    };
+    for (QToolButton *button : closeAfterNavClick) {
+        if (button) {
+            connect(button, &QToolButton::clicked,
+                    this, &MainWindow::hideCollapsibleControlPanels);
+        }
+    }
+
+    const QList<QToolButton*> closeAfterModeClick = {
+        ui->TBtn_Stepmove,
+        ui->TBtn_MoveMode,
+        ui->TBtn_ControlMode
+    };
+    for (QToolButton *button : closeAfterModeClick) {
+        if (button) {
+            connect(button, &QToolButton::clicked,
+                    this, &MainWindow::hideCollapsibleControlPanels);
+        }
+    }
+
+    repositionCollapsibleControlPanels();
+    updateNavigationButtonVisuals();
+}
+
+void MainWindow::togglePageNavigationPanel()
+{
+    if (!m_pageNavigationPopup) {
+        return;
+    }
+
+    const bool showPanel = !m_pageNavigationPopup->isVisible();
+    if (m_controlModePopup) {
+        m_controlModePopup->hide();
+    }
+    if (m_controlModeMenuButton) {
+        m_controlModeMenuButton->setChecked(false);
+    }
+
+    if (showPanel) {
+        positionCollapsiblePanel(m_pageNavigationPopup, m_pageNavigationMenuButton);
+        m_pageNavigationPopup->show();
+        m_pageNavigationPopup->raise();
+    } else {
+        m_pageNavigationPopup->hide();
+    }
+    if (m_pageNavigationMenuButton) {
+        m_pageNavigationMenuButton->setChecked(showPanel);
+    }
+}
+
+void MainWindow::toggleControlModePanel()
+{
+    if (!m_controlModePopup) {
+        return;
+    }
+
+    const bool showPanel = !m_controlModePopup->isVisible();
+    if (m_pageNavigationPopup) {
+        m_pageNavigationPopup->hide();
+    }
+    if (m_pageNavigationMenuButton) {
+        m_pageNavigationMenuButton->setChecked(false);
+    }
+
+    if (showPanel) {
+        positionCollapsiblePanel(m_controlModePopup, m_controlModeMenuButton);
+        m_controlModePopup->show();
+        m_controlModePopup->raise();
+    } else {
+        m_controlModePopup->hide();
+    }
+    if (m_controlModeMenuButton) {
+        m_controlModeMenuButton->setChecked(showPanel);
+    }
+}
+
+void MainWindow::hideCollapsibleControlPanels()
+{
+    if (m_pageNavigationPopup) {
+        m_pageNavigationPopup->hide();
+    }
+    if (m_controlModePopup) {
+        m_controlModePopup->hide();
+    }
+    if (m_pageNavigationMenuButton) {
+        m_pageNavigationMenuButton->setChecked(false);
+    }
+    if (m_controlModeMenuButton) {
+        m_controlModeMenuButton->setChecked(false);
+    }
+}
+
+void MainWindow::repositionCollapsibleControlPanels()
+{
+    if (m_pageNavigationPopup && m_pageNavigationPopup->isVisible()) {
+        positionCollapsiblePanel(m_pageNavigationPopup, m_pageNavigationMenuButton);
+    }
+    if (m_controlModePopup && m_controlModePopup->isVisible()) {
+        positionCollapsiblePanel(m_controlModePopup, m_controlModeMenuButton);
+    }
+}
+
+void MainWindow::positionCollapsiblePanel(QWidget *panel, QToolButton *anchorButton)
+{
+    if (!ui || !ui->centralwidget || !panel || !anchorButton) {
+        return;
+    }
+
+    QWidget *host = ui->centralwidget;
+    int rightBoundary = host->width() - 8;
+    if (ui->stackedWidget_Main) {
+        const QPoint stackRight = ui->stackedWidget_Main->mapTo(
+            host, QPoint(ui->stackedWidget_Main->width(), 0));
+        rightBoundary = qMin(rightBoundary, stackRight.x());
+    }
+
+    const QSize hint = panel->sizeHint();
+    const int maxWidth = qMax(160, rightBoundary - 8);
+    const int panelWidth = qMin(hint.width(), maxWidth);
+    const int panelHeight = hint.height();
+    panel->setFixedSize(panelWidth, panelHeight);
+
+    const QPoint anchorTopLeft = anchorButton->mapTo(host, QPoint(0, 0));
+    const int maxX = qMax(8, rightBoundary - panelWidth);
+    const int centeredX = anchorTopLeft.x() + (anchorButton->width() - panelWidth) / 2;
+    const int x = qBound(8, centeredX, maxX);
+
+    int y = anchorTopLeft.y() - panelHeight - 8;
+    if (y < 8) {
+        y = anchorTopLeft.y() + anchorButton->height() + 8;
+    }
+    panel->move(x, y);
 }
 
 void MainWindow::setupNavigationConnections()
@@ -673,6 +933,20 @@ void MainWindow::setupNavigationConnections()
     if (ui->TBtn_HomePage) {
         ui->TBtn_HomePage->setChecked(true);
     }
+
+    const QList<TechChamferToolButton*> navChamferButtons = {
+        ui->TBtn_HomePage,
+        ui->TBtn_PermissionPage,
+        ui->TBtn_HistoryRecord,
+        ui->TBtn_SixAxies
+    };
+    for (TechChamferToolButton *btn : navChamferButtons) {
+        if (btn) {
+            connect(btn, &TechChamferToolButton::toggled,
+                    this, &MainWindow::updateNavigationButtonVisuals);
+        }
+    }
+    updateNavigationButtonVisuals();
 
     connect(ui->TBtn_HomePage, &QPushButton::clicked, [=]() {
         ui->StackedWidget->setCurrentIndex(0);
@@ -997,58 +1271,36 @@ void MainWindow::setupStyles()
         );
 }
 
+void MainWindow::updateNavigationButtonVisuals()
+{
+    if (!ui) {
+        return;
+    }
+
+    const QList<TechChamferToolButton*> navButtons = {
+        ui->TBtn_HomePage,
+        ui->TBtn_PermissionPage,
+        ui->TBtn_HistoryRecord,
+        ui->TBtn_SixAxies
+    };
+    for (TechChamferToolButton *btn : navButtons) {
+        if (!btn) {
+            continue;
+        }
+        initChamferButtonTheme(btn);
+        btn->update();
+    }
+}
+
 void MainWindow::updateFunctionSwitchVisuals()
 {
     if (!ui) {
         return;
     }
 
-    auto applyModeStyle = [](QToolButton *btn, const QString &color, const QString &labelSuffix) {
-        if (!btn) {
-            return;
-        }
-        btn->setStyleSheet(QString(
-            "QToolButton {"
-            "  color: #f4fbff;"
-            "  background: %1;"
-            "  border: 1px solid %2;"
-            "  border-radius: 8px;"
-            "  padding: 3px 8px;"
-            "  min-height: 36px;"
-            "}"
-            "QToolButton:hover {"
-            "  border: 1px solid #d9f4ff;"
-            "}")
-            .arg(color, labelSuffix));
-    };
-
-    const QString unknownBg = "rgba(96, 102, 114, 0.86)";
-    const QString unknownBorder = "#8f99a8";
-
-    // 点动/步进：增强颜色对比，状态一眼可分
-    if (m_stepModeUnknown) {
-        applyModeStyle(ui->TBtn_Stepmove, unknownBg, unknownBorder);
-    } else if (m_stepModeEnabled) {
-        applyModeStyle(ui->TBtn_Stepmove, "rgba(30, 148, 84, 0.90)", "#a9ffd0");
-    } else {
-        applyModeStyle(ui->TBtn_Stepmove, "rgba(172, 108, 26, 0.90)", "#ffd7a1");
-    }
-
-    // 关节/坐标：未选择与步进按钮保持同灰色
-    if (m_moveModeUnknown) {
-        applyModeStyle(ui->TBtn_MoveMode, unknownBg, unknownBorder);
-    } else if (m_isJointMode) {
-        applyModeStyle(ui->TBtn_MoveMode, "rgba(32, 140, 86, 0.88)", "#9dffd3");
-    } else {
-        applyModeStyle(ui->TBtn_MoveMode, "rgba(166, 104, 24, 0.88)", "#ffd29a");
-    }
-
-    // 有线/无线：白/黄差异
-    if (m_controlMode == WIRED_MODE) {
-        applyModeStyle(ui->TBtn_ControlMode, "rgba(30, 126, 150, 0.90)", "#a8f0ff");
-    } else {
-        applyModeStyle(ui->TBtn_ControlMode, "rgba(158, 122, 16, 0.88)", "#ffe28f");
-    }
+    initChamferButtonTheme(ui->TBtn_Stepmove);
+    initChamferButtonTheme(ui->TBtn_MoveMode);
+    initChamferButtonTheme(ui->TBtn_ControlMode);
 }
 
 void MainWindow::applyPushButtonStyles(const QList<QPushButton*> &buttons)
@@ -1075,7 +1327,8 @@ void MainWindow::applyToolButtonStyles(const QList<QToolButton*> &buttons)
             if (name == "TBtn_Stepmove" || name == "TBtn_MoveMode" ||
                 name == "TBtn_ControlMode" || name == "TBtn_RemoveWarning" ||
                 name == "TBtn_HomePage" || name == "TBtn_PermissionPage" ||
-                name == "TBtn_HistoryRecord" || name == "TBtn_SixAxies") {
+                name == "TBtn_HistoryRecord" || name == "TBtn_SixAxies" ||
+                name == "TBtn_PageNavMenu" || name == "TBtn_ControlModeMenu") {
                 continue;
             }
             btn->setStyleSheet(style);
@@ -1143,6 +1396,20 @@ void MainWindow::setupAnimations()
      * 在当前实现中，动画内容可能为空（保留扩展点）。
      */
 
+}
+
+void MainWindow::setupTechBorders()
+{
+    m_contentZonePanels.clear();
+
+    for (TechZonePanel *panel : findChildren<TechZonePanel*>()) {
+        if (panel->backgroundImage().isEmpty()) {
+            panel->setBackgroundImage(QStringLiteral(":/Picture/zonePanel.png"));
+        }
+        panel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        panel->lower();
+        m_contentZonePanels.append(panel);
+    }
 }
 // 历史记录页面初始化
 void MainWindow::initializeHistoryPage()
@@ -1321,17 +1588,17 @@ void MainWindow::initSpeedGaugeUI()
     };
 
     QList<ArcConfig> configs = {
-        {ui->widget_Main_1, "main_ArcGauge_Status1", "旋转龙门轴实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
-        {ui->widget_Main_2, "main_ArcGauge_Status2", "主导轨实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
-        {ui->widget_Main_3, "main_ArcGauge_Status3", "子导轨实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
-        {ui->widget_Main_4, "main_ArcGauge_Status4", "顶升1龙门实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
-        {ui->widget_Main_5, "main_ArcGauge_Status5", "顶升2龙门实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
-        {ui->widget_Main_6, "main_ArcGauge_Status6", "平台横移1实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
-        {ui->widget_Main_7, "main_ArcGauge_Status7", "平台横移2实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
-        {ui->widget_Main_8, "main_ArcGauge_Status8", "拧紧1X轴实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
-        {ui->widget_Main_9, "main_ArcGauge_Status9", "拧紧1Y轴实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
-        {ui->widget_Main_10, "main_ArcGauge_Status10", "拧紧2X轴实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
-        {ui->widget_Main_11, "main_ArcGauge_Status11", "拧紧2Y轴实际状态反馈", QString(), QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_1, "main_ArcGauge_Status1", "J1当前", "旋转龙门轴", QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_2, "main_ArcGauge_Status2", "J2当前", "主导轨", QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_3, "main_ArcGauge_Status3", "J3当前", "子导轨", QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_4, "main_ArcGauge_Status4", "J4当前", "顶升1龙门", QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_5, "main_ArcGauge_Status5", "J5当前", "顶升2龙门", QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_6, "main_ArcGauge_Status6", "J6当前", "平台横移1", QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_7, "main_ArcGauge_Status7", "J7当前", "平台横移2", QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_8, "main_ArcGauge_Status8", "J8当前", "拧紧1X轴", QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_9, "main_ArcGauge_Status9", "J9当前", "拧紧1Y轴", QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_10, "main_ArcGauge_Status10", "J10当前", "拧紧2X轴", QString(), -1000000, 1000000, 2},
+        {ui->widget_Main_11, "main_ArcGauge_Status11", "J11当前", "拧紧2Y轴", QString(), -1000000, 1000000, 2},
         {ui->widget_SixAxies_1, "robot_ArcGauge_SixAxis1", "RX", QString(), "°", -15, 15, 2},
         {ui->widget_SixAxies_2, "robot_ArcGauge_SixAxis2", "RY", QString(), "°", -15, 15, 2},
         {ui->widget_SixAxies_3, "robot_ArcGauge_SixAxis3", "RZ", QString(), "°", -12, 12, 2},
@@ -1362,11 +1629,11 @@ void MainWindow::initSpeedGaugeUI()
 
     for (const auto& cfg : configs) {
         if (cfg.placeholder) {
-            TechArcGauge *arcGauge = new TechArcGauge(cfg.placeholder->parentWidget());
-            arcGauge->setGeometry(cfg.placeholder->geometry());
+            TechArcGauge *arcGauge = new TechArcGauge(cfg.placeholder);
             arcGauge->setObjectName(cfg.name);
             arcGauge->setRange(cfg.min, cfg.max);
             arcGauge->setValue(0);
+            arcGauge->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
             
             // 如果是 J3，设置速度显示相关参数
             if (cfg.name == "robot_ArcGauge_J3Length") {
@@ -1382,28 +1649,50 @@ void MainWindow::initSpeedGaugeUI()
             } else if (cfg.name == "robot_ArcGauge_J4Angle") {
                 arcGauge->setSecondMaximum(2.0);  // J4 速度范围 0~2 °/s
                 arcGauge->setSecondSuffix("°/s");
+            } else if (cfg.name == "main_ArcGauge_Status1") {
+                arcGauge->setSecondMaximum(2.0);  // 旋转龙门轴速度 0~2 °/s
+                arcGauge->setSecondSuffix("°/s");
+                arcGauge->setSecondValue(0.0);
+            } else if (cfg.name.startsWith(QStringLiteral("main_ArcGauge_Status"))) {
+                arcGauge->setSecondMaximum(40.0); // 线性轴速度 0~40 mm/s
+                arcGauge->setSecondSuffix("mm/s");
+                arcGauge->setSecondValue(0.0);
             }
             
             arcGauge->setLabelText(cfg.label);
             arcGauge->setSecondLabelText(cfg.secondLabel);
             arcGauge->setSuffix(cfg.suffix);
             arcGauge->setPrecision(cfg.precision);
-            
-            cfg.placeholder->hide();
-            arcGauge->show();
-            arcGauge->raise();
+
+            QVBoxLayout *cellLayout = new QVBoxLayout(cfg.placeholder);
+            cellLayout->setContentsMargins(0, 0, 0, 0);
+            cellLayout->setSpacing(0);
+            cellLayout->addWidget(arcGauge);
 
             // 存入映射表，Key 使用规范化后的名称
             m_arcGauges[cfg.name] = arcGauge;
         }
     }
 
+    if (ui->techZone_RobotStatus && ui->techZone_RobotStatus->layout()) {
+        ui->techZone_RobotStatus->layout()->activate();
+    }
+
     // 1. 创建 QQuickWidget 来承载 QML
     m_speedGaugeQml = new QQuickWidget(this);
     m_speedGaugeQml->setResizeMode(QQuickWidget::SizeRootObjectToView);
-    m_speedGaugeQml->setSource(QUrl("qrc:/TechSpeedGauge.qml"));
     m_speedGaugeQml->setAttribute(Qt::WA_AlwaysStackOnTop);
     m_speedGaugeQml->setClearColor(Qt::transparent);
+    connect(m_speedGaugeQml, &QQuickWidget::statusChanged, this,
+            [this](QQuickWidget::Status status) {
+                if (status == QQuickWidget::Error && m_speedGaugeQml) {
+                    const auto errs = m_speedGaugeQml->errors();
+                    for (const auto &err : errs) {
+                        qWarning() << "TechSpeedGauge QML error:" << err.toString();
+                    }
+                }
+            }, Qt::UniqueConnection);
+    m_speedGaugeQml->setSource(QUrl("qrc:/TechSpeedGauge.qml"));
 
     // 2. 将原本放置 TechSpeedGauge 的布局或位置替换掉
     if (ui->AGV_speedGauge) {
@@ -1417,11 +1706,7 @@ void MainWindow::initSpeedGaugeUI()
 
     // 3. 初始化 QML 属性
     QQuickItem *rootItem = m_speedGaugeQml->rootObject();
-    if (rootItem) {
-        rootItem->setProperty("maxValue", 900);
-        rootItem->setProperty("title", "行驶速度");
-        rootItem->setProperty("unit", "mm/s");
-    }
+    initializeSpeedGaugeRoot(rootItem);
 
     qCDebug(lcMainWindow) << "QML 速度仪表初始化完成 - 量程: 0-900 mm/s";
 }
@@ -1429,10 +1714,86 @@ void MainWindow::initSpeedGaugeUI()
 // 示例：更新速度值
 void MainWindow::updateSpeed(qreal newSpeed)
 {
-    // 更新 QML 属性实现平滑过渡（QML 内部有动画逻辑）
-    if (m_speedGaugeQml && m_speedGaugeQml->rootObject()) {
-        m_speedGaugeQml->rootObject()->setProperty("currentValue", newSpeed);
+    if (!m_speedGaugeQml || !m_speedGaugeQml->rootObject()) {
+        return;
     }
+
+    const qreal clampedSpeed = qBound<qreal>(0.0, newSpeed, 900.0);
+    if (m_hasLastAgvSpeed && qAbs(clampedSpeed - m_lastAgvSpeed) < 0.5) {
+        return;
+    }
+
+    m_speedGaugeQml->rootObject()->setProperty("currentValue", clampedSpeed);
+    m_lastAgvSpeed = clampedSpeed;
+    m_hasLastAgvSpeed = true;
+}
+
+void MainWindow::initializeSpeedGaugeRoot(QQuickItem *rootItem)
+{
+    if (!rootItem) {
+        return;
+    }
+
+    rootItem->setProperty("minValue", 0);
+    rootItem->setProperty("maxValue", 900);
+    rootItem->setProperty("title", QStringLiteral("行驶速度"));
+    rootItem->setProperty("unit", QStringLiteral("mm/s"));
+    rootItem->setProperty("currentValue", 0);
+
+    m_hasLastAgvSpeed = true;
+    m_lastAgvSpeed = 0.0;
+    m_agvGaugeTouchFront = false;
+    m_agvGaugeTouchBack = false;
+    m_agvGaugeTouchLeft = false;
+    m_agvGaugeTouchRight = false;
+    m_agvGaugeAvoidFrontSlow = false;
+    m_agvGaugeAvoidFrontStop = false;
+    m_agvGaugeAvoidBackSlow = false;
+    m_agvGaugeAvoidBackStop = false;
+    applyAgvSpeedGaugeState(currentAgvSpeedGaugeState(), true);
+}
+
+MainWindow::AgvSpeedGaugeState MainWindow::currentAgvSpeedGaugeState() const
+{
+    AgvSpeedGaugeState state;
+    state.touchFront = m_agvGaugeTouchFront;
+    state.touchBack = m_agvGaugeTouchBack;
+    state.touchLeft = m_agvGaugeTouchLeft;
+    state.touchRight = m_agvGaugeTouchRight;
+    state.avoidFrontState = m_agvGaugeAvoidFrontStop ? 2 : (m_agvGaugeAvoidFrontSlow ? 1 : 0);
+    state.avoidBackState = m_agvGaugeAvoidBackStop ? 2 : (m_agvGaugeAvoidBackSlow ? 1 : 0);
+
+    if (state.touchFront || state.touchBack || state.touchLeft || state.touchRight) {
+        state.statusText = QStringLiteral("触边触发");
+    } else if (state.avoidFrontState > 0 || state.avoidBackState > 0) {
+        state.statusText = QStringLiteral("避障触发");
+    }
+
+    return state;
+}
+
+void MainWindow::applyAgvSpeedGaugeState(const AgvSpeedGaugeState &state, bool force)
+{
+    if (!m_speedGaugeQml || !m_speedGaugeQml->rootObject()) {
+        return;
+    }
+    if (!force && m_hasLastAgvSpeedGaugeState && state == m_lastAgvSpeedGaugeState) {
+        return;
+    }
+
+    QQuickItem *rootItem = m_speedGaugeQml->rootObject();
+    rootItem->setProperty("touchFront", state.touchFront);
+    rootItem->setProperty("touchBack", state.touchBack);
+    rootItem->setProperty("touchLeft", state.touchLeft);
+    rootItem->setProperty("touchRight", state.touchRight);
+    rootItem->setProperty("avoidFrontState", state.avoidFrontState);
+    rootItem->setProperty("avoidBackState", state.avoidBackState);
+    rootItem->setProperty("avoidLeftState", state.avoidLeftState);
+    rootItem->setProperty("avoidRightState", state.avoidRightState);
+    rootItem->setProperty("statusText", state.statusText);
+
+    m_lastAgvSpeedGaugeState = state;
+    m_hasLastAgvSpeedGaugeState = true;
 }
 
 void MainWindow::initRobotTotalPowerCard()
@@ -4070,8 +4431,9 @@ void MainWindow::pollModbusVariables()
 static QMap<int, quint16> g_registerCache;
 /** 六自由度 73~84：来自 AGV Modbus（默认 m_agvHost / 192.168.0.131），与主设备寄存器缓存分离 */
 static QMap<int, quint16> g_sixAxisRegisterCache;
-/** Main 页面实际状态反馈 250~293：来自 AGV Modbus，每4个寄存器拼double。 */
+/** Main 页面状态仪表位置 250~293、速度 40~83：来自 AGV Modbus，每4个寄存器拼double。 */
 static QMap<int, quint16> g_mainStatusRegisterCache;
+static QMap<int, quint16> g_mainStatusSpeedRegisterCache;
 
 void MainWindow::updateSliderLabelValue(const QString& labelName, float value)
 {
@@ -4215,6 +4577,57 @@ void MainWindow::refreshMainStatusDisplaysFromAgvRegisters(int address)
         const QString gaugeName = QString::fromLatin1(item.gaugeName);
         if (TechArcGauge *gauge = m_arcGauges.value(gaugeName, nullptr)) {
             gauge->setValue(value);
+        }
+    }
+}
+
+void MainWindow::refreshMainStatusSpeedFromAgvRegisters(int address)
+{
+    if (address < 40 || address > 83) {
+        return;
+    }
+
+    static const struct {
+        int startAddr;
+        const char *gaugeName;
+    } mainStatusSpeedRegs[] = {
+        {40, "main_ArcGauge_Status1"},
+        {44, "main_ArcGauge_Status2"},
+        {48, "main_ArcGauge_Status3"},
+        {52, "main_ArcGauge_Status4"},
+        {56, "main_ArcGauge_Status5"},
+        {60, "main_ArcGauge_Status6"},
+        {64, "main_ArcGauge_Status7"},
+        {68, "main_ArcGauge_Status8"},
+        {72, "main_ArcGauge_Status9"},
+        {76, "main_ArcGauge_Status10"},
+        {80, "main_ArcGauge_Status11"}
+    };
+
+    for (const auto &item : mainStatusSpeedRegs) {
+        if (address < item.startAddr || address > item.startAddr + 3) {
+            continue;
+        }
+
+        bool ready = true;
+        for (int i = 0; i < 4; ++i) {
+            if (!g_mainStatusSpeedRegisterCache.contains(item.startAddr + i)) {
+                ready = false;
+                break;
+            }
+        }
+        if (!ready) {
+            continue;
+        }
+
+        const double value = registersToDoubleDCBAFEHG(
+            g_mainStatusSpeedRegisterCache[item.startAddr],
+            g_mainStatusSpeedRegisterCache[item.startAddr + 1],
+            g_mainStatusSpeedRegisterCache[item.startAddr + 2],
+            g_mainStatusSpeedRegisterCache[item.startAddr + 3]);
+        const QString gaugeName = QString::fromLatin1(item.gaugeName);
+        if (TechArcGauge *gauge = m_arcGauges.value(gaugeName, nullptr)) {
+            gauge->setSecondValue(qAbs(value));
         }
     }
 }
@@ -4761,6 +5174,17 @@ void MainWindow::setupSliderLabelConfigs()
     addArcGaugeRangeOnly(QStringLiteral("robot_ArcGauge_SixAxis4"), QStringLiteral("X"), QStringLiteral("mm"), -110.0, 110.0, 2);
     addArcGaugeRangeOnly(QStringLiteral("robot_ArcGauge_SixAxis5"), QStringLiteral("Y"), QStringLiteral("mm"), -110.0, 110.0, 2);
     addArcGaugeRangeOnly(QStringLiteral("robot_ArcGauge_SixAxis6"), QStringLiteral("Z"), QStringLiteral("mm"), -90.0, 90.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("main_ArcGauge_Status1"), QStringLiteral("J1当前"), QString(), -1000000.0, 1000000.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("main_ArcGauge_Status2"), QStringLiteral("J2当前"), QString(), -1000000.0, 1000000.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("main_ArcGauge_Status3"), QStringLiteral("J3当前"), QString(), -1000000.0, 1000000.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("main_ArcGauge_Status4"), QStringLiteral("J4当前"), QString(), -1000000.0, 1000000.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("main_ArcGauge_Status5"), QStringLiteral("J5当前"), QString(), -1000000.0, 1000000.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("main_ArcGauge_Status6"), QStringLiteral("J6当前"), QString(), -1000000.0, 1000000.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("main_ArcGauge_Status7"), QStringLiteral("J7当前"), QString(), -1000000.0, 1000000.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("main_ArcGauge_Status8"), QStringLiteral("J8当前"), QString(), -1000000.0, 1000000.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("main_ArcGauge_Status9"), QStringLiteral("J9当前"), QString(), -1000000.0, 1000000.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("main_ArcGauge_Status10"), QStringLiteral("J10当前"), QString(), -1000000.0, 1000000.0, 2);
+    addArcGaugeRangeOnly(QStringLiteral("main_ArcGauge_Status11"), QStringLiteral("J11当前"), QString(), -1000000.0, 1000000.0, 2);
 
     m_sliderLabelConfigs["robot_ArcGauge_SixAxis1"].secondLabelText = QStringLiteral("绕X轴旋转");
     m_sliderLabelConfigs["robot_ArcGauge_SixAxis2"].secondLabelText = QStringLiteral("绕Y轴旋转");
@@ -4768,6 +5192,18 @@ void MainWindow::setupSliderLabelConfigs()
     m_sliderLabelConfigs["robot_ArcGauge_SixAxis4"].secondLabelText = QStringLiteral("X轴位移");
     m_sliderLabelConfigs["robot_ArcGauge_SixAxis5"].secondLabelText = QStringLiteral("Y轴位移");
     m_sliderLabelConfigs["robot_ArcGauge_SixAxis6"].secondLabelText = QStringLiteral("Z轴位移");
+
+    m_sliderLabelConfigs["main_ArcGauge_Status1"].secondLabelText = QStringLiteral("旋转龙门轴");
+    m_sliderLabelConfigs["main_ArcGauge_Status2"].secondLabelText = QStringLiteral("主导轨");
+    m_sliderLabelConfigs["main_ArcGauge_Status3"].secondLabelText = QStringLiteral("子导轨");
+    m_sliderLabelConfigs["main_ArcGauge_Status4"].secondLabelText = QStringLiteral("顶升1龙门");
+    m_sliderLabelConfigs["main_ArcGauge_Status5"].secondLabelText = QStringLiteral("顶升2龙门");
+    m_sliderLabelConfigs["main_ArcGauge_Status6"].secondLabelText = QStringLiteral("平台横移1");
+    m_sliderLabelConfigs["main_ArcGauge_Status7"].secondLabelText = QStringLiteral("平台横移2");
+    m_sliderLabelConfigs["main_ArcGauge_Status8"].secondLabelText = QStringLiteral("拧紧1X轴");
+    m_sliderLabelConfigs["main_ArcGauge_Status9"].secondLabelText = QStringLiteral("拧紧1Y轴");
+    m_sliderLabelConfigs["main_ArcGauge_Status10"].secondLabelText = QStringLiteral("拧紧2X轴");
+    m_sliderLabelConfigs["main_ArcGauge_Status11"].secondLabelText = QStringLiteral("拧紧2Y轴");
 
     qCDebug(lcMainWindow) << "SliderLabel配置初始化完成";
     qCDebug(lcMainWindow) << "每个控件都需要在以下页面中查找匹配:" << allTargetPages;
@@ -4936,10 +5372,16 @@ void MainWindow::setupAGVModbus()
                     refreshSixAxisDisplaysFromAgvRegisters(address);
                 }
 
-                // Main 页面实际状态反馈 250~293：AGV 每4个寄存器拼一个 double。
+                // Main 页面状态仪表位置 250~293：AGV 每4个寄存器拼一个 double。
                 if (address >= 250 && address <= 293) {
                     g_mainStatusRegisterCache[address] = value;
                     refreshMainStatusDisplaysFromAgvRegisters(address);
+                }
+
+                // Main 页面状态仪表速度 40~83：AGV 每4个寄存器拼一个 double。
+                if (address >= 40 && address <= 83) {
+                    g_mainStatusSpeedRegisterCache[address] = value;
+                    refreshMainStatusSpeedFromAgvRegisters(address);
                 }
 
                 // 第四页点动/步进：寄存器 600~601 仅在 AGV（m_agvHost）上读写；回填 g_registerCache 供 syncStepModeUiByCurrentPage 使用
@@ -5186,20 +5628,7 @@ void MainWindow::setupAGVUI()
             }
         }
         if (m_speedGaugeQml && m_speedGaugeQml->rootObject()) {
-            QQuickItem *rootItem = m_speedGaugeQml->rootObject();
-            rootItem->setProperty("minValue", 0);
-            rootItem->setProperty("maxValue", 900);
-            rootItem->setProperty("unit", "mm/s");
-            rootItem->setProperty("currentValue", 0);
-            rootItem->setProperty("touchFront", false);
-            rootItem->setProperty("touchBack", false);
-            rootItem->setProperty("touchLeft", false);
-            rootItem->setProperty("touchRight", false);
-            rootItem->setProperty("avoidFrontState", 0);
-            rootItem->setProperty("avoidBackState", 0);
-            rootItem->setProperty("avoidLeftState", 0);
-            rootItem->setProperty("avoidRightState", 0);
-            rootItem->setProperty("statusText", "正常");
+            initializeSpeedGaugeRoot(m_speedGaugeQml->rootObject());
             qCDebug(lcMainWindow) << "QML AGV速度仪表初始化完成，量程:0-900 mm/s";
         } else {
             qWarning() << "未找到QML AGV速度仪表";
@@ -5271,6 +5700,7 @@ void MainWindow::onAGVModbusConnected()
             m_agvModbusManager->readMultipleRegisters(153, 2);
             m_agvModbusManager->readMultipleRegisters(73, 12);
             m_agvModbusManager->readMultipleRegisters(130, 1);
+            m_agvModbusManager->readMultipleRegisters(40, 44);
             m_agvModbusManager->readMultipleRegisters(250, 44);
             m_agvModbusManager->readMultipleRegisters(600, 2);
             m_agvModbusManager->readMultipleRegisters(613, 3);
@@ -5349,39 +5779,27 @@ void MainWindow::onAGVBitVariableChanged(int address, int bitPos, bool value)
         // 位定义：
         // 1 前触边, 2 后触边, 3 左触边, 4 右触边
         // 5 前避障减速, 6 前避障停止, 7 后避障减速, 8 后避障停止
-        static bool touchFront = false, touchBack = false, touchLeft = false, touchRight = false;
-        static bool avoidFrontSlow = false, avoidFrontStop = false;
-        static bool avoidBackSlow = false, avoidBackStop = false;
-
-        if (bitPos == 1) touchFront = value;
-        else if (bitPos == 2) touchBack = value;
-        else if (bitPos == 3) touchLeft = value;
-        else if (bitPos == 4) touchRight = value;
-        else if (bitPos == 5) avoidFrontSlow = value;
-        else if (bitPos == 6) avoidFrontStop = value;
-        else if (bitPos == 7) avoidBackSlow = value;
-        else if (bitPos == 8) avoidBackStop = value;
-
-        const int avoidFrontState = avoidFrontStop ? 2 : (avoidFrontSlow ? 1 : 0);
-        const int avoidBackState = avoidBackStop ? 2 : (avoidBackSlow ? 1 : 0);
-
-        QString statusText = "正常";
-        if (touchFront || touchBack || touchLeft || touchRight) {
-            statusText = "触边触发";
-        } else if (avoidFrontState > 0 || avoidBackState > 0) {
-            statusText = "避障触发";
+        if (bitPos == 1) {
+            m_agvGaugeTouchFront = value;
+        } else if (bitPos == 2) {
+            m_agvGaugeTouchBack = value;
+        } else if (bitPos == 3) {
+            m_agvGaugeTouchLeft = value;
+        } else if (bitPos == 4) {
+            m_agvGaugeTouchRight = value;
+        } else if (bitPos == 5) {
+            m_agvGaugeAvoidFrontSlow = value;
+        } else if (bitPos == 6) {
+            m_agvGaugeAvoidFrontStop = value;
+        } else if (bitPos == 7) {
+            m_agvGaugeAvoidBackSlow = value;
+        } else if (bitPos == 8) {
+            m_agvGaugeAvoidBackStop = value;
+        } else {
+            return;
         }
 
-        QQuickItem *rootItem = m_speedGaugeQml->rootObject();
-        rootItem->setProperty("touchFront", touchFront);
-        rootItem->setProperty("touchBack", touchBack);
-        rootItem->setProperty("touchLeft", touchLeft);
-        rootItem->setProperty("touchRight", touchRight);
-        rootItem->setProperty("avoidFrontState", avoidFrontState);
-        rootItem->setProperty("avoidBackState", avoidBackState);
-        rootItem->setProperty("avoidLeftState", 0);
-        rootItem->setProperty("avoidRightState", 0);
-        rootItem->setProperty("statusText", statusText);
+        applyAgvSpeedGaugeState(currentAgvSpeedGaugeState());
     }
 }
 
@@ -9620,6 +10038,7 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
     repositionToastHost();
+    repositionCollapsibleControlPanels();
 }
 
 QString MainWindow::toastStyleSheet(ToastKind kind) const

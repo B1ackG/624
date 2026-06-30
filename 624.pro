@@ -36,6 +36,9 @@ SOURCES += \
     speedmodeselector.cpp \
     steeringmodeselector.cpp \
     techarcgauge.cpp \
+    techchamfertoolbutton.cpp \
+    techshapes.cpp \
+    techzonepanel.cpp \
     techpushbutton.cpp \
     techslideredit.cpp \
     techsliderlabel.cpp \
@@ -67,6 +70,9 @@ HEADERS += \
     speedmodeselector.h \
     steeringmodeselector.h \
     techarcgauge.h \
+    techchamfertoolbutton.h \
+    techshapes.h \
+    techzonepanel.h \
     techpushbutton.h \
     techslideredit.h \
     techsliderlabel.h \

@@ -27,7 +27,29 @@ Item {
 
     readonly property real safeRange: Math.max(1, maxValue - minValue)
     readonly property real clampedValue: Math.max(minValue, Math.min(maxValue, currentValue))
-    readonly property real ratio: (clampedValue - minValue) / safeRange
+    property real displayValue: 0
+    readonly property real displayedClampedValue: Math.max(minValue, Math.min(maxValue, displayValue))
+    readonly property real ratio: (displayedClampedValue - minValue) / safeRange
+
+    function schedulePaint() {
+        if (!paintTimer.running) {
+            paintTimer.start()
+        }
+    }
+
+    Behavior on displayValue {
+        NumberAnimation {
+            duration: 450
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    Timer {
+        id: paintTimer
+        interval: 16
+        repeat: false
+        onTriggered: gaugeCanvas.requestPaint()
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -131,7 +153,7 @@ Item {
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: Math.round(root.clampedValue)
+                text: Math.round(root.displayedClampedValue)
                 color: "#e8f1ff"
                 font.bold: true
                 font.pixelSize: parent.parent.width * 0.32
@@ -157,14 +179,20 @@ Item {
         font.pixelSize: parent.width * 0.08
     }
 
-    onCurrentValueChanged: gaugeCanvas.requestPaint()
-    onTouchFrontChanged: gaugeCanvas.requestPaint()
-    onTouchBackChanged: gaugeCanvas.requestPaint()
-    onTouchLeftChanged: gaugeCanvas.requestPaint()
-    onTouchRightChanged: gaugeCanvas.requestPaint()
-    onAvoidFrontStateChanged: gaugeCanvas.requestPaint()
-    onAvoidBackStateChanged: gaugeCanvas.requestPaint()
-    onAvoidLeftStateChanged: gaugeCanvas.requestPaint()
-    onAvoidRightStateChanged: gaugeCanvas.requestPaint()
-    Component.onCompleted: gaugeCanvas.requestPaint()
+    onClampedValueChanged: displayValue = clampedValue
+    onDisplayValueChanged: schedulePaint()
+    onTouchFrontChanged: schedulePaint()
+    onTouchBackChanged: schedulePaint()
+    onTouchLeftChanged: schedulePaint()
+    onTouchRightChanged: schedulePaint()
+    onAvoidFrontStateChanged: schedulePaint()
+    onAvoidBackStateChanged: schedulePaint()
+    onAvoidLeftStateChanged: schedulePaint()
+    onAvoidRightStateChanged: schedulePaint()
+    onWidthChanged: schedulePaint()
+    onHeightChanged: schedulePaint()
+    Component.onCompleted: {
+        displayValue = clampedValue
+        gaugeCanvas.requestPaint()
+    }
 }

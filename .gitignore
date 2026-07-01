@@ -27,6 +27,7 @@ Thumbs.db
 # Automatically added by Assistant
 build/
 624
+libmodbus_backend.so
 build.log
 system_check.log
 compile_commands.json

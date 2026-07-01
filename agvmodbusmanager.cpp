@@ -59,10 +59,12 @@ QStringList collectBackendCandidates()
         QDir(appDir).absoluteFilePath("build"),
         QDir(appDir).absoluteFilePath("../"),
         QDir(appDir).absoluteFilePath("../lib"),
+        QDir(appDir).absoluteFilePath("device_192.168.1.245"),
         cwd,
         QDir(cwd).absoluteFilePath("build"),
         QDir(cwd).absoluteFilePath("build/RK3562J_ARM-Release"),
-        QDir(cwd).absoluteFilePath("build/Qt_5_15_13_qt5-Release")
+        QDir(cwd).absoluteFilePath("build/Qt_5_15_13_qt5-Release"),
+        QDir(cwd).absoluteFilePath("device_192.168.1.245"),
     };
 
     for (const QString &dir : searchDirs) {
@@ -435,10 +437,10 @@ void AGVModbusManager::pollRegisters()
     // 组7: 153-154 (运动速度/转向角度同步)
     // 组8: 151-152 (X/Y 倾角)
     // 组9: 73-84 (六自由度显示，与 MainWindow 六轴页同步)
-    // 组10: 600-601 (第四页点动/步进)；613-615 (六轴点动/步进命令通道读回，不回填 g_registerCache，避免与主设备大力 FY 冲突)
+    // 组10: 501 (点动/步进模式)；600-601 (六轴步进值)；613-615 (六轴点动/步进命令通道读回，不回填 g_registerCache，避免与主设备大力 FY 冲突)
     // 组11: 130  (机械臂正/负限位：bit2/bit3)
     // 组12: 250-293 (Main 页面 11 组状态仪表位置，每4个寄存器拼double)
-    // 组13: 40-83 (Main 页面 11 组状态仪表速度，每4个寄存器拼double)
+    // 组13: 20-63 (Main 页面 11 组状态仪表速度，每4个寄存器拼double)
     static int pollGroup = 0;
 
     switch (pollGroup) {
@@ -473,6 +475,7 @@ void AGVModbusManager::pollRegisters()
         readMultipleRegisters(73, 12);
         break;
     case 10:
+        readMultipleRegisters(501, 1);
         readMultipleRegisters(600, 2);
         readMultipleRegisters(613, 3);
         break;
@@ -483,7 +486,7 @@ void AGVModbusManager::pollRegisters()
         readMultipleRegisters(250, 44);
         break;
     case 13:
-        readMultipleRegisters(40, 44);
+        readMultipleRegisters(20, 44);
         break;
     default:
         break;

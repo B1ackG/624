@@ -356,7 +356,7 @@ public:
     void updateStepMoveGroupBoxState();
     /** @brief 根据模式启用或禁用步进目标按钮 */
     void updateStepTargetButtonsState();
-    /** @brief 按当前页面使用寄存器缓存同步步进模式UI */
+    /** @brief 从 AGV 501 同步点动/步进模式 UI（所有页面） */
     void syncStepModeUiByCurrentPage();
     /** @brief 将步进设置写入寄存器 */
     void writeStepMoveRegisters();
@@ -1100,7 +1100,7 @@ private:
     void refreshSixAxisDisplaysFromAgvRegisters(int changedAddress);
     /** @brief 根据 AGV 寄存器缓存刷新 Main 页面状态仪表位置（250~293） */
     void refreshMainStatusDisplaysFromAgvRegisters(int changedAddress);
-    /** @brief 根据 AGV 寄存器缓存刷新 Main 页面状态仪表速度（40~83） */
+    /** @brief 根据 AGV 寄存器缓存刷新 Main 页面状态仪表速度（20~63） */
     void refreshMainStatusSpeedFromAgvRegisters(int changedAddress);
     
     /** @brief 处理 AGV 按键动作 */

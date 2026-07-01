@@ -54,10 +54,12 @@ QStringList collectBackendCandidates()
         QDir(appDir).absoluteFilePath("build"),
         QDir(appDir).absoluteFilePath("../"),
         QDir(appDir).absoluteFilePath("../lib"),
+        QDir(appDir).absoluteFilePath("device_192.168.1.245"),
         cwd,
         QDir(cwd).absoluteFilePath("build"),
         QDir(cwd).absoluteFilePath("build/RK3562J_ARM-Release"),
-        QDir(cwd).absoluteFilePath("build/Qt_5_15_13_qt5-Release")
+        QDir(cwd).absoluteFilePath("build/Qt_5_15_13_qt5-Release"),
+        QDir(cwd).absoluteFilePath("device_192.168.1.245"),
     };
 
     for (const QString &dir : searchDirs) {

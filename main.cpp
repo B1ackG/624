@@ -9,6 +9,8 @@
 #include <QMessageBox>
 #include <QSettings>
 #include <QFile>
+#include <QFileInfo>
+#include <QDir>
 #include <QTextStream>
 #include <QDateTime>
 #include <QEventLoop>
@@ -71,6 +73,45 @@ static bool isBlockedMainDeviceHost(const QString &host)
 {
     static const QString kBlockedMainDeviceIp = QStringLiteral("192.168.1.13");
     return host.trimmed() == kBlockedMainDeviceIp;
+}
+
+static QString findModbusBackendLibrary()
+{
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QString cwd = QDir::currentPath();
+    const QStringList candidates = {
+        QDir(appDir).absoluteFilePath(QStringLiteral("libmodbus_backend.so")),
+        QDir(cwd).absoluteFilePath(QStringLiteral("libmodbus_backend.so")),
+        QDir(appDir).absoluteFilePath(QStringLiteral("device_192.168.1.245/libmodbus_backend.so")),
+        QDir(cwd).absoluteFilePath(QStringLiteral("device_192.168.1.245/libmodbus_backend.so")),
+    };
+
+    for (const QString &path : candidates) {
+        if (QFileInfo::exists(path)) {
+            return path;
+        }
+    }
+    return QString();
+}
+
+static void ensureModbusBackendEnv()
+{
+    if (!qEnvironmentVariable("MODBUS_BACKEND_LIB").trimmed().isEmpty()) {
+        return;
+    }
+
+    const QString backendPath = findModbusBackendLibrary();
+    if (backendPath.isEmpty()) {
+        qWarning() << "未找到 libmodbus_backend.so，请运行 ./build_modbus_backend_local.sh"
+                   << "或通过 ./run_with_modbus_backend.sh 启动";
+        return;
+    }
+
+    qputenv("MODBUS_BACKEND_LIB", backendPath.toLocal8Bit());
+    if (qEnvironmentVariable("AGV_MODBUS_BACKEND_LIB").trimmed().isEmpty()) {
+        qputenv("AGV_MODBUS_BACKEND_LIB", backendPath.toLocal8Bit());
+    }
+    qInfo() << "已自动设置 MODBUS_BACKEND_LIB =" << backendPath;
 }
 
 // 检查Modbus连接函数
@@ -160,18 +201,25 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
         return true;
     }
 
+    QString mainCheckIp = "192.168.1.13";
+    int mainCheckPort = 502;
     QSettings networkSettings("config.ini", QSettings::IniFormat);
     networkSettings.beginGroup("Network");
     QString agvCheckIp = networkSettings.value("agv_host", "192.168.0.131").toString();
     int agvCheckPort = networkSettings.value("agv_port", 502).toInt();
+    const QString remoteSimulatorHost = networkSettings.value("remote_simulator_host", "192.168.1.70").toString();
     networkSettings.endGroup();
     agvCheckPort = qBound(1, agvCheckPort, 65535);
 
     if (featureSwitch->isFeatureEnabled("tcp_transmission", "tcp.local_simulator")) {
+        mainCheckIp = "127.0.0.1";
+        mainCheckPort = 5020;
         agvCheckIp = "127.0.0.1";
         agvCheckPort = 5021;
     } else if (featureSwitch->isFeatureEnabled("tcp_transmission", "tcp.remote_simulator")) {
-        agvCheckIp = "192.168.1.70";
+        mainCheckIp = remoteSimulatorHost;
+        mainCheckPort = 5020;
+        agvCheckIp = remoteSimulatorHost;
         agvCheckPort = 5021;
     }
 
@@ -179,6 +227,7 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
         {"硬件初始化", CHECK_PENDING, "正在初始化硬件...", 1000},
         {"文件系统检查", CHECK_PENDING, "检查文件系统...", 500},
         {"配置文件加载", CHECK_PENDING, "加载系统配置...", 800},
+        {"主控制器连接", CHECK_PENDING, QString("连接主控制器(%1:%2)...").arg(mainCheckIp).arg(mainCheckPort), 5000},
         {"AGV控制器连接", CHECK_PENDING, QString("连接AGV控制器(%1:%2)...").arg(agvCheckIp).arg(agvCheckPort), 5000},
         {"矩阵键盘检测", CHECK_PENDING, "检测输入设备...", 1000},
         {"UI初始化", CHECK_PENDING, "初始化用户界面...", 1500}
@@ -253,7 +302,50 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
                 break;
             }
 
-            case 3: // AGV控制器连接
+            case 3: // 主控制器连接
+            {
+                if (!featureSwitch->isBigFeatureEnabled("modbus_main")) {
+                    check.message = "主控Modbus功能关闭，跳过连接";
+                    check.status = CHECK_WARNING;
+                    break;
+                }
+
+                if (isBlockedMainDeviceHost(mainCheckIp)) {
+                    check.message = "主控制器通讯已禁用，跳过连接";
+                    check.status = CHECK_WARNING;
+                    break;
+                }
+
+                bool connected = checkModbusConnection(splash, mainCheckIp, mainCheckPort, "主控制器");
+
+                if (connected) {
+                    check.message = "主控制器连接成功";
+                    check.status = CHECK_SUCCESS;
+                } else {
+                    QString details = QString("无法连接到主控制器 (%1:%2)").arg(mainCheckIp).arg(mainCheckPort);
+                    splash->hide();
+
+                    int result = showConnectionWarningDialog(details, true);
+
+                    if (result == 1) {
+                        splash->show();
+                        i--;
+                        continue;
+                    } else if (result == 2) {
+                        check.message = "警告：主控制器未连接（用户选择继续）";
+                        check.status = CHECK_WARNING;
+                        splash->show();
+                    } else {
+                        allPassed = false;
+                        check.message = "错误：主控制器连接失败";
+                        check.status = CHECK_FAILED;
+                        splash->show();
+                    }
+                }
+                break;
+            }
+
+            case 4: // AGV控制器连接
             {
                 if (!featureSwitch->isBigFeatureEnabled("modbus_agv")) {
                     check.message = "AGV Modbus功能关闭，跳过连接";
@@ -300,7 +392,7 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
                 break;
             }
 
-            case 4: // 矩阵键盘检测
+            case 5: // 矩阵键盘检测
             {
                 // 这里可以添加矩阵键盘的检测逻辑
                 check.message = "输入设备检测完成";
@@ -308,7 +400,7 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
                 break;
             }
 
-            case 5: // UI初始化
+            case 6: // UI初始化
             {
                 // UI已经在创建MainWindow时初始化
                 check.message = "用户界面初始化完成";
@@ -382,6 +474,7 @@ int main(int argc, char *argv[])
 
     qDebug() << "程序启动 - 创建QApplication";
     QApplication a(argc, argv);
+    ensureModbusBackendEnv();
 
     FeatureSwitchManager *featureSwitch = FeatureSwitchManager::instance();
     if (a.arguments().contains("--all-features-off")) {

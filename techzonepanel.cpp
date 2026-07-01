@@ -10,7 +10,6 @@
 TechZonePanel::TechZonePanel(QWidget *parent)
     : QWidget(parent)
 {
-    setAttribute(Qt::WA_TransparentForMouseEvents, true);
     setAttribute(Qt::WA_OpaquePaintEvent, false);
     setAutoFillBackground(false);
     applyAccentStyle(m_accentStyle);
@@ -159,7 +158,7 @@ void TechZonePanel::drawNinePatch(QPainter &painter, const QPixmap &pixmap,
 
     painter.drawPixmap(dstTopLeft, pixmap, srcTopLeft);
     painter.drawPixmap(dstTopCenter, pixmap, srcTopCenter);
-    painter.drawPixmap(dstTopRight, pixmap, srcTopRight);
+    painter.drawPixmap( dstTopRight, pixmap, srcTopRight);
     painter.drawPixmap(dstMiddleLeft, pixmap, srcMiddleLeft);
     painter.drawPixmap(dstMiddleCenter, pixmap, srcMiddleCenter);
     painter.drawPixmap(dstMiddleRight, pixmap, srcMiddleRight);

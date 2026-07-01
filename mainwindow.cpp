@@ -505,6 +505,8 @@ void MainWindow::loadPollingRuntimeSettings()
     settings.beginGroup("Network");
     m_agvHost = settings.value("agv_host", "192.168.0.131").toString();
     m_agvPort = static_cast<quint16>(settings.value("agv_port", 502).toUInt());
+    m_tcpServerHost = settings.value("tcp_server_host", "192.168.1.70").toString();
+    m_remoteSimulatorHost = settings.value("remote_simulator_host", "192.168.1.70").toString();
     settings.endGroup();
 
     m_mainModbusPollIntervalMs = qBound(50, m_mainModbusPollIntervalMs, 60000);
@@ -540,6 +542,8 @@ void MainWindow::savePollingRuntimeSettings() const
     settings.beginGroup("Network");
     settings.setValue("agv_host", m_agvHost);
     settings.setValue("agv_port", m_agvPort);
+    settings.setValue("tcp_server_host", m_tcpServerHost);
+    settings.setValue("remote_simulator_host", m_remoteSimulatorHost);
     settings.endGroup();
     settings.sync();
 }
@@ -1525,6 +1529,15 @@ void MainWindow::setupAnimations()
 
 }
 
+namespace {
+
+bool isBackgroundOnlyPanel(const TechZonePanel *panel)
+{
+    return panel->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly).isEmpty();
+}
+
+} // namespace
+
 void MainWindow::setupTechBorders()
 {
     m_contentZonePanels.clear();
@@ -1533,8 +1546,14 @@ void MainWindow::setupTechBorders()
         if (panel->backgroundImage().isEmpty()) {
             panel->setBackgroundImage(QStringLiteral(":/Picture/zonePanel.png"));
         }
-        panel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-        panel->lower();
+
+        if (isBackgroundOnlyPanel(panel)) {
+            panel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+            panel->lower();
+        } else {
+            panel->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+        }
+
         m_contentZonePanels.append(panel);
     }
 }
@@ -2179,9 +2198,9 @@ void MainWindow::initSliderEditUI()
                 this, [this](double /*oldValue*/, double newValue) {
                     const double speedPercent = qBound(0.0, newValue, 100.0);
                     const int speedValue = qBound(0, static_cast<int>(qRound(speedPercent)), 100);
-                    writeToMainDevice(5001, speedValue);
+                    writeToAGVDevice(5001, speedValue);
 
-                    qCDebug(lcMainWindow) << "RobotSpeed(%)直写地址5001, 值:" << speedValue;
+                    qCDebug(lcMainWindow) << "RobotSpeed(%)直写AGV地址5001, 值:" << speedValue;
                 });
     } else {
         qWarning() << "未找到控件: TechSliderEdit_Robot_RobotSpeed";
@@ -4263,7 +4282,8 @@ void MainWindow::setupModbusManager()
 
     const MainModbusEndpoint endpoint = MainModbusConnector::selectEndpoint(
         isFeatureEnabled("tcp_transmission", "tcp.local_simulator"),
-        isFeatureEnabled("tcp_transmission", "tcp.remote_simulator"));
+        isFeatureEnabled("tcp_transmission", "tcp.remote_simulator"),
+        m_remoteSimulatorHost);
     if (endpoint.host == "127.0.0.1") {
         qCDebug(lcMainWindow) << "启用本机 TCP 模拟器模式：主设备 ->" << endpoint.host << ":" << endpoint.port;
     } else if (endpoint.port == 5020) {
@@ -4337,7 +4357,7 @@ void MainWindow::onModbusConnected()
 
     const bool startupFloatReadingEnabled = isFeatureEnabled("modbus_main", "modbus_main.float_reading");
     if (startupFloatReadingEnabled) {
-        // 延后批量浮点轮询，优先保障开机模式位读取（125/126）先完成，避免启动阶段请求拥塞。
+        // 延后批量浮点轮询，优先保障开机模式位读取（AGV501/126）先完成，避免启动阶段请求拥塞。
         QTimer::singleShot(2500, this, [this]() {
             if (MainDeviceModbusApi::isReady(m_modbusManager)) {
                 setupModbusFloatReading();
@@ -4346,11 +4366,13 @@ void MainWindow::onModbusConnected()
     }
 
     auto requestStartupModes = [this]() {
-        if (!MainDeviceModbusApi::isReady(m_modbusManager)) {
-            return;
+        if (MainDeviceModbusApi::isReady(m_modbusManager)) {
+            // 运动模式（126）仍从主设备读取；点动/步进模式改由 AGV 501 同步。
+            MainDeviceModbusApi::readHoldingRegisters(m_modbusManager, 126, 1);
         }
-        // 一次读取 125~126，减少请求数量并保证两个模式位在同一响应链路。
-        MainDeviceModbusApi::readHoldingRegisters(m_modbusManager, 125, 2);
+        if (m_agvModbusManager && m_agvModbusManager->isConnected()) {
+            m_agvModbusManager->readMultipleRegisters(501, 1);
+        }
     };
 
     // 开机后主动读取模式寄存器，用于同步按钮文本状态（增强重试次数以提高首次命中率）
@@ -4365,16 +4387,16 @@ void MainWindow::onModbusConnected()
         }
     });
 
-    // 持续重试直到125/126都回包或20秒超时，避免开机窗口期漏读。
+    // 持续重试直到 AGV501/126 都回包或20秒超时，避免开机窗口期漏读。
     auto *modeStartupRetryTimer = new QTimer(this);
     modeStartupRetryTimer->setInterval(400);
     const qint64 startupBeginMs = QDateTime::currentMSecsSinceEpoch();
     connect(modeStartupRetryTimer, &QTimer::timeout, this, [this, modeStartupRetryTimer, startupBeginMs, requestStartupModes]() {
         requestStartupModes();
 
-        const bool has125 = !m_stepModeUnknown;
+        const bool has501 = !m_stepModeUnknown;
         const bool has126 = !m_moveModeUnknown;
-        if (has125 && has126) {
+        if (has501 && has126) {
             modeStartupRetryTimer->stop();
             modeStartupRetryTimer->deleteLater();
             return;
@@ -4390,7 +4412,7 @@ void MainWindow::onModbusConnected()
             timeoutRecord.controlName = "startup_mode_reader";
             timeoutRecord.controlType = "MainModbus";
             timeoutRecord.operation = "startup_mode_read_timeout";
-            timeoutRecord.oldValue = "等待读取125/126";
+            timeoutRecord.oldValue = "等待读取AGV501/126";
             timeoutRecord.newValue = QString("20秒超时，步进=%1，运动=%2")
                                          .arg(ui && ui->TBtn_Stepmove ? ui->TBtn_Stepmove->text() : "未知")
                                          .arg(ui && ui->TBtn_MoveMode ? ui->TBtn_MoveMode->text() : "未知");
@@ -4558,7 +4580,7 @@ void MainWindow::pollModbusVariables()
 static QMap<int, quint16> g_registerCache;
 /** 六自由度 73~84：来自 AGV Modbus（默认 m_agvHost / 192.168.0.131），与主设备寄存器缓存分离 */
 static QMap<int, quint16> g_sixAxisRegisterCache;
-/** Main 页面状态仪表位置 250~293、速度 40~83：来自 AGV Modbus，每4个寄存器拼double。 */
+/** Main 页面状态仪表位置 250~293、速度 20~63：来自 AGV Modbus，每4个寄存器拼double。 */
 static QMap<int, quint16> g_mainStatusRegisterCache;
 static QMap<int, quint16> g_mainStatusSpeedRegisterCache;
 
@@ -4710,7 +4732,7 @@ void MainWindow::refreshMainStatusDisplaysFromAgvRegisters(int address)
 
 void MainWindow::refreshMainStatusSpeedFromAgvRegisters(int address)
 {
-    if (address < 40 || address > 83) {
+    if (address < 20 || address > 63) {
         return;
     }
 
@@ -4718,17 +4740,17 @@ void MainWindow::refreshMainStatusSpeedFromAgvRegisters(int address)
         int startAddr;
         const char *gaugeName;
     } mainStatusSpeedRegs[] = {
-        {40, "main_ArcGauge_Status1"},
-        {44, "main_ArcGauge_Status2"},
-        {48, "main_ArcGauge_Status3"},
-        {52, "main_ArcGauge_Status4"},
-        {56, "main_ArcGauge_Status5"},
-        {60, "main_ArcGauge_Status6"},
-        {64, "main_ArcGauge_Status7"},
-        {68, "main_ArcGauge_Status8"},
-        {72, "main_ArcGauge_Status9"},
-        {76, "main_ArcGauge_Status10"},
-        {80, "main_ArcGauge_Status11"}
+        {20, "main_ArcGauge_Status1"},
+        {24, "main_ArcGauge_Status2"},
+        {28, "main_ArcGauge_Status3"},
+        {32, "main_ArcGauge_Status4"},
+        {36, "main_ArcGauge_Status5"},
+        {40, "main_ArcGauge_Status6"},
+        {44, "main_ArcGauge_Status7"},
+        {48, "main_ArcGauge_Status8"},
+        {52, "main_ArcGauge_Status9"},
+        {56, "main_ArcGauge_Status10"},
+        {60, "main_ArcGauge_Status11"}
     };
 
     for (const auto &item : mainStatusSpeedRegs) {
@@ -4776,29 +4798,13 @@ void MainWindow::onModbusRegisterValueChanged(int address, quint16 value)
         // qWarning() << "[Modbus原始数据] 地址:" << address << "值:" << value;
     }
 
-    // 更新寄存器缓存（73~84：六轴位置来自 AGV；600~601：第四页点动/步进状态来自 AGV，主设备回包不再写入）
-    const bool mainExcludedAgvSixAxisHost = (address >= 600 && address <= 601);
+    // 更新寄存器缓存（73~84：六轴位置来自 AGV；601：六轴步进值来自 AGV，主设备回包不再写入）
+    const bool mainExcludedAgvSixAxisHost = (address == 601);
     if ((address < 73 || address > 84) && !mainExcludedAgvSixAxisHost) {
         g_registerCache[address] = value;
     }
 
     const bool allowUiStateSync = m_uiStateSyncEnabled;
-
-    // 根据当前页面决定读取的寄存器：第一页(0)读125，第四页(3)读600（600 由 AGV 轮询写入 g_registerCache）
-    bool shouldSyncStepMode = false;
-    if (ui && ui->StackedWidget) {
-        int currentPage = ui->StackedWidget->currentIndex();
-        if ((currentPage == 0 && address == 125) || 
-            (currentPage == 3 && address == 600)) {
-            shouldSyncStepMode = true;
-        }
-    }
-
-    if (allowUiStateSync && shouldSyncStepMode) {
-        Q_UNUSED(value);
-        syncStepModeUiByCurrentPage();
-        updateStepTargetButtonsState();
-    }
 
     if (allowUiStateSync && address == 126 && ui && ui->TBtn_MoveMode) {
         if (value == 2) {
@@ -4964,25 +4970,15 @@ void MainWindow::onModbusRegisterValueChanged(int address, quint16 value)
 
 void MainWindow::syncStepModeUiByCurrentPage()
 {
-    if (!ui || !ui->StackedWidget || !ui->TBtn_Stepmove) {
+    if (!ui || !ui->TBtn_Stepmove) {
         return;
     }
 
-    const int currentPage = ui->StackedWidget->currentIndex();
-    int syncAddress = -1;
-    if (currentPage == 0) {
-        syncAddress = 125;
-    } else if (currentPage == 3) {
-        syncAddress = 600;
-    } else {
+    if (!m_agvRegisterShadow.contains(501)) {
         return;
     }
 
-    if (!g_registerCache.contains(syncAddress)) {
-        return;
-    }
-
-    const quint16 stepModeValue = g_registerCache.value(syncAddress);
+    const quint16 stepModeValue = m_agvRegisterShadow.value(501);
     QLabel *runModeLabel = ui->statusBar ? ui->statusBar->findChild<QLabel*>("statusBarRunModeLabel") : nullptr;
 
     if (stepModeValue == 2) {
@@ -5203,12 +5199,12 @@ void MainWindow::readMainControlSyncRegisters()
         return;
     }
 
-    // 控制同步组（默认 125~130）：点动/步进、运动模式、机器人速度同步位。
+    // 控制同步组（默认 125~130）：运动模式、机器人速度同步位；点动/步进模式由 AGV 501 同步。
     MainDeviceModbusApi::readHoldingRegisters(m_modbusManager,
                                               m_mainControlSyncStart,
                                               m_mainControlSyncCount);
 
-    // 第四页六自由度点动/步进状态同步寄存器 600~601：由 AGV（m_agvHost / 192.168.0.131）轮询提供，此处不再读主设备。
+    // 六轴步进值 601 由 AGV（m_agvHost / 192.168.0.131）轮询提供；点动/步进模式由 AGV 501 同步。
 
     // 机器人总功率：192.168.1.13 的 134 寄存器
     MainDeviceModbusApi::readHoldingRegisters(m_modbusManager, 134, 1);
@@ -5505,27 +5501,24 @@ void MainWindow::setupAGVModbus()
                     refreshMainStatusDisplaysFromAgvRegisters(address);
                 }
 
-                // Main 页面状态仪表速度 40~83：AGV 每4个寄存器拼一个 double。
-                if (address >= 40 && address <= 83) {
+                // Main 页面状态仪表速度 20~63：AGV 每4个寄存器拼一个 double。
+                if (address >= 20 && address <= 63) {
                     g_mainStatusSpeedRegisterCache[address] = value;
                     refreshMainStatusSpeedFromAgvRegisters(address);
                 }
 
-                // 第四页点动/步进：寄存器 600~601 仅在 AGV（m_agvHost）上读写；回填 g_registerCache 供 syncStepModeUiByCurrentPage 使用
-                if (address == 600 || address == 601) {
-                    g_registerCache[address] = value;
+                // 点动/步进模式：AGV 501（1=点动，2=步进）
+                if (address == 501) {
                     const bool allowUiStateSync = m_uiStateSyncEnabled;
-                    bool shouldSyncStepMode = false;
-                    if (ui && ui->StackedWidget) {
-                        const int currentPage = ui->StackedWidget->currentIndex();
-                        if (currentPage == 3 && address == 600) {
-                            shouldSyncStepMode = true;
-                        }
-                    }
-                    if (allowUiStateSync && shouldSyncStepMode) {
+                    if (allowUiStateSync) {
                         syncStepModeUiByCurrentPage();
                         updateStepTargetButtonsState();
                     }
+                }
+
+                // 六轴步进值 601：AGV 轮询回填 g_registerCache
+                if (address == 601) {
+                    g_registerCache[address] = value;
                 }
 
                 if (address == 100 && m_controlModeBtn) {
@@ -5655,7 +5648,7 @@ void MainWindow::setupAGVModbus()
         agvPort = 5021;
         qCDebug(lcMainWindow) << "启用本机 TCP 模拟器模式：AGV ->" << agvHost << ":" << agvPort;
     } else if (isFeatureEnabled("tcp_transmission", "tcp.remote_simulator")) {
-        agvHost = "192.168.1.70";
+        agvHost = m_remoteSimulatorHost;
         agvPort = 5021;
         qCDebug(lcMainWindow) << "启用远程 TCP 模拟器模式：AGV ->" << agvHost << ":" << agvPort;
     }
@@ -5827,8 +5820,9 @@ void MainWindow::onAGVModbusConnected()
             m_agvModbusManager->readMultipleRegisters(153, 2);
             m_agvModbusManager->readMultipleRegisters(73, 12);
             m_agvModbusManager->readMultipleRegisters(130, 1);
-            m_agvModbusManager->readMultipleRegisters(40, 44);
+            m_agvModbusManager->readMultipleRegisters(20, 44);
             m_agvModbusManager->readMultipleRegisters(250, 44);
+            m_agvModbusManager->readMultipleRegisters(501, 1);
             m_agvModbusManager->readMultipleRegisters(600, 2);
             m_agvModbusManager->readMultipleRegisters(613, 3);
         });
@@ -8371,15 +8365,8 @@ void MainWindow::onStepMoveButtonClicked()
         ui->TBtn_Stepmove->setText("步进模式");
         ui->TBtn_Stepmove->setToolTip("当前模式：步进模式");
 
-        // 根据当前页面决定写入的寄存器：第一页(0)->501（主设备）；第四页(3)->600（AGV）
-        int currentPage = ui->StackedWidget ? ui->StackedWidget->currentIndex() : 0;
-        if (currentPage == 0) {
-            writeToMainDevice(501, 2);
-            qCDebug(lcMainWindow) << "首页：切换到步进模式，地址501写入2";
-        } else if (currentPage == 3) {
-            writeToAGVDevice(600, 2, true);
-            qCDebug(lcMainWindow) << "第四页：切换到步进模式，AGV 地址600写入2";
-        }
+        writeToAGVDevice(501, 2, true);
+        qCDebug(lcMainWindow) << "切换到步进模式，AGV 地址501写入2";
 
         ui->statusBar->showMessage("已切换到步进模式", 2000);
 
@@ -8402,15 +8389,8 @@ void MainWindow::onStepMoveButtonClicked()
             runModeLabel->setStyleSheet("color: #00ccff; font-weight: bold; font-size: 11px;");
         }
 
-        // 根据当前页面决定写入的寄存器：第一页(0)->501（主设备）；第四页(3)->600（AGV）
-        int currentPage = ui->StackedWidget ? ui->StackedWidget->currentIndex() : 0;
-        if (currentPage == 0) {
-            writeToMainDevice(501, 1);
-            qCDebug(lcMainWindow) << "首页：切换到点动模式，地址501写入1";
-        } else if (currentPage == 3) {
-            writeToAGVDevice(600, 1, true);
-            qCDebug(lcMainWindow) << "第四页：切换到点动模式，AGV 地址600写入1";
-        }
+        writeToAGVDevice(501, 1, true);
+        qCDebug(lcMainWindow) << "切换到点动模式，AGV 地址501写入1";
 
         ui->statusBar->showMessage("已切换到点动模式", 2000);
     }
@@ -10230,8 +10210,20 @@ void MainWindow::applyNetworkRuntimeSettings()
         m_recorder->setTcpServer(m_tcpServerHost, WIN7_PORT);
     }
 
-    if (isFeatureEnabled("tcp_transmission", "tcp.remote_simulator")) {
-        const QString &simHost = m_remoteSimulatorHost;
+    const bool localSimulatorEnabled = isFeatureEnabled("tcp_transmission", "tcp.local_simulator");
+    const bool remoteSimulatorEnabled = isFeatureEnabled("tcp_transmission", "tcp.remote_simulator");
+
+    if (localSimulatorEnabled || remoteSimulatorEnabled) {
+        if (!m_modbusManager && isBigFeatureEnabled("modbus_main")) {
+            setupModbusManager();
+            setupModbusVariables();
+            setupModbusLabels();
+        }
+        if (!m_agvModbusManager && isBigFeatureEnabled("modbus_agv")) {
+            setupAGVModbus();
+        }
+
+        const QString simHost = localSimulatorEnabled ? QStringLiteral("127.0.0.1") : m_remoteSimulatorHost;
         if (m_modbusManager) {
             m_modbusManager->disconnectFromDevice();
             MainModbusConnector::connectAndConfigure(
@@ -10247,7 +10239,7 @@ void MainWindow::applyNetworkRuntimeSettings()
             qCDebug(lcMainWindow) << "[AGVModbus] 已切换模拟器并重新连接:" << simHost << ":5021";
         }
     } else {
-        qCDebug(lcMainWindow) << "当前未启用远程模拟器模式，模拟器 IP 将在下次切换模式时生效";
+        qCDebug(lcMainWindow) << "当前未启用模拟器模式，模拟器 IP 将在下次切换模式时生效";
     }
 }
 
@@ -10950,16 +10942,8 @@ void MainWindow::applyDefaultJogStepModeFromExternalKey()
         runModeLabel->setStyleSheet(QStringLiteral("color: #00ccff; font-weight: bold; font-size: 11px;"));
     }
 
-    if (ui && ui->StackedWidget) {
-        const int currentPage = ui->StackedWidget->currentIndex();
-        if (currentPage == 0) {
-            writeToMainDevice(501, 1);
-            qCDebug(lcMainWindow) << "外部按键自动选择：首页切换到点动模式，地址501写入1";
-        } else if (currentPage == 3) {
-            writeToMainDevice(600, 1);
-            qCDebug(lcMainWindow) << "外部按键自动选择：第四页切换到点动模式，地址600写入1";
-        }
-    }
+    writeToAGVDevice(501, 1, true);
+    qCDebug(lcMainWindow) << "外部按键自动选择：切换到点动模式，AGV 地址501写入1";
 
     updateFunctionSwitchVisuals();
     updateStepTargetButtonsState();

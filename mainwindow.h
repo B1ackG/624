@@ -171,7 +171,7 @@ public:
     void setupStyles();
     /** @brief 刷新功能开关组按钮视觉状态 */
     void updateFunctionSwitchVisuals();
-    /** @brief 刷新页面导航按钮的倒角配色 */
+    /** @brief 刷新系统管理按钮的倒角配色 */
     void updateNavigationButtonVisuals();
     /** @brief 初始化并管理界面动画 */
     void setupAnimations();
@@ -582,8 +582,10 @@ private:
     FeatureSwitchManager *m_featureSwitchManager = nullptr;
     FeatureSwitchWidget *m_featureSwitchWidget = nullptr;
     QWidget *m_pageNavigationPopup = nullptr;
+    QWidget *m_deviceControlPopup = nullptr;
     QWidget *m_controlModePopup = nullptr;
     TechChamferToolButton *m_pageNavigationMenuButton = nullptr;
+    TechChamferToolButton *m_deviceControlMenuButton = nullptr;
     TechChamferToolButton *m_controlModeMenuButton = nullptr;
 
     // ----- 核心与系统 -----
@@ -961,6 +963,9 @@ private:
     /** @brief 连接导航与页面切换相关信号 */
     void setupNavigationConnections();
 
+    /** @brief 连接设备控制子按钮页面切换信号 */
+    void setupDeviceControlConnections();
+
     /** @brief 连接历史记录与权限相关信号 */
     void setupRecordAndPermissionConnections();
 
@@ -973,6 +978,7 @@ private:
     /** @brief 初始化底部折叠式导航与控制模式面板 */
     void setupCollapsibleControlPanels();
     void togglePageNavigationPanel();
+    void toggleDeviceControlPanel();
     void toggleControlModePanel();
     void hideCollapsibleControlPanels();
     void repositionCollapsibleControlPanels();

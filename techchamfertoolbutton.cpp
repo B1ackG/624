@@ -10,6 +10,7 @@
 #endif
 
 namespace {
+constexpr qreal kBorderWidth = 2.0;
 constexpr char kTransparentToolButtonStyle[] =
     "QToolButton {"
     "  background: transparent;"
@@ -206,7 +207,7 @@ void TechChamferToolButton::paintEvent(QPaintEvent *event)
 
     painter.fillPath(shapePath, effectiveFillColor());
 
-    QPen borderPen(effectiveBorderColor(), 1.0);
+    QPen borderPen(effectiveBorderColor(), kBorderWidth);
     borderPen.setJoinStyle(Qt::MiterJoin);
     painter.setPen(borderPen);
     painter.setBrush(Qt::NoBrush);

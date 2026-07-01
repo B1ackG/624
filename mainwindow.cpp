@@ -657,6 +657,7 @@ void MainWindow::setupConnections()
 {
     setupCollapsibleControlPanels();
     setupNavigationConnections();
+    setupDeviceControlConnections();
     setupRecordAndPermissionConnections();
     setupControlConnections();
     setupSubsystemConnections();
@@ -664,25 +665,18 @@ void MainWindow::setupConnections()
 
 void MainWindow::setupCollapsibleControlPanels()
 {
-    if (!ui || !ui->centralwidget || m_pageNavigationPopup || m_controlModePopup) {
+    if (!ui || !ui->centralwidget
+        || m_pageNavigationPopup || m_deviceControlPopup || m_controlModePopup) {
         repositionCollapsibleControlPanels();
         return;
     }
 
-    if (ui->gridLayout && ui->groupBox_2 && ui->groupBox_4) {
-        // Keep the always-visible safety switch inside the main content boundary.
-        ui->gridLayout->removeWidget(ui->groupBox_2);
-        ui->gridLayout->removeWidget(ui->groupBox_4);
-        ui->gridLayout->addWidget(ui->groupBox_2, 6, 5, 1, 4);
-        ui->gridLayout->addWidget(ui->groupBox_4, 6, 9, 1, 2);
-    }
-
-    auto makeMenuButton = [](QWidget *parent,
-                             const QString &objectName,
+    auto initMenuButton = [](TechChamferToolButton *button,
                              const QString &text,
                              const QString &iconPath) {
-        auto *button = new TechChamferToolButton(parent);
-        button->setObjectName(objectName);
+        if (!button) {
+            return;
+        }
         button->setText(text);
         button->setIcon(QIcon(iconPath));
         button->setIconSize(QSize(24, 24));
@@ -691,7 +685,6 @@ void MainWindow::setupCollapsibleControlPanels()
         button->setMinimumHeight(46);
         button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         initChamferButtonTheme(button);
-        return button;
     };
 
     auto makePopup = [this](const QString &objectName) {
@@ -702,7 +695,7 @@ void MainWindow::setupCollapsibleControlPanels()
         panel->setStyleSheet(QStringLiteral(
             "QFrame#%1 {"
             "  background: rgba(8, 24, 38, 0.96);"
-            "  border: 1px solid rgba(0, 200, 255, 0.85);"
+            "  border: 2px solid rgba(0, 200, 255, 0.85);"
             "  border-radius: 10px;"
             "}"
         ).arg(objectName));
@@ -731,49 +724,67 @@ void MainWindow::setupCollapsibleControlPanels()
             button->setParent(popup);
             button->setMinimumWidth(112);
             button->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+            button->show();
             initChamferButtonTheme(button);
             targetLayout->addWidget(button);
         }
     };
 
-    m_pageNavigationPopup = makePopup(QStringLiteral("pageNavigationPopup"));
-    moveButtonsToPopup(ui->groupBox ? ui->groupBox->layout() : nullptr,
-                       m_pageNavigationPopup,
-                       {ui->TBtn_HomePage, ui->TBtn_PermissionPage,
-                        ui->TBtn_SixAxies, ui->TBtn_HistoryRecord});
+    QLayout *hiddenLayout = ui->widget_HiddenToolButtons
+                                ? ui->widget_HiddenToolButtons->layout()
+                                : nullptr;
 
-    if (auto *layout = qobject_cast<QHBoxLayout*>(ui->groupBox ? ui->groupBox->layout() : nullptr)) {
-        m_pageNavigationMenuButton = makeMenuButton(ui->groupBox,
-                                                    QStringLiteral("TBtn_PageNavMenu"),
-                                                    QStringLiteral("页面导航"),
-                                                    QStringLiteral(":/Picture/home2.png"));
-        layout->addWidget(m_pageNavigationMenuButton);
+    m_pageNavigationPopup = makePopup(QStringLiteral("pageNavigationPopup"));
+    moveButtonsToPopup(hiddenLayout,
+                       m_pageNavigationPopup,
+                       {ui->TBtn_PermissionPage, ui->TBtn_HistoryRecord});
+
+    m_pageNavigationMenuButton = ui->TBtn_PageNavMenu;
+    initMenuButton(m_pageNavigationMenuButton,
+                   QStringLiteral("系统管理"),
+                   QStringLiteral(":/Picture/home2.png"));
+    if (m_pageNavigationMenuButton) {
+        m_pageNavigationMenuButton->show();
         connect(m_pageNavigationMenuButton, &QToolButton::clicked,
                 this, &MainWindow::togglePageNavigationPanel);
     }
 
+    m_deviceControlPopup = makePopup(QStringLiteral("deviceControlPopup"));
+    moveButtonsToPopup(hiddenLayout,
+                       m_deviceControlPopup,
+                       {ui->TBtn_FixtureControl, ui->TBtn_TightenControl,
+                        ui->TBtn_ChassisControl, ui->TBtn_SixAxies});
+
+    m_deviceControlMenuButton = ui->TBtn_DeviceControlMenu;
+    initMenuButton(m_deviceControlMenuButton,
+                   QStringLiteral("设备控制"),
+                   QStringLiteral(":/Picture/home2.png"));
+    if (m_deviceControlMenuButton) {
+        m_deviceControlMenuButton->show();
+        connect(m_deviceControlMenuButton, &QToolButton::clicked,
+                this, &MainWindow::toggleDeviceControlPanel);
+    }
+
     m_controlModePopup = makePopup(QStringLiteral("controlModePopup"));
-    moveButtonsToPopup(ui->groupBox_2 ? ui->groupBox_2->layout() : nullptr,
+    moveButtonsToPopup(hiddenLayout,
                        m_controlModePopup,
                        {ui->TBtn_Stepmove, ui->TBtn_ControlMode});
     moveButtonsToPopup(nullptr,
                        m_controlModePopup,
                        {ui->TBtn_MoveMode});
 
-    if (auto *layout = qobject_cast<QHBoxLayout*>(ui->groupBox_2 ? ui->groupBox_2->layout() : nullptr)) {
-        m_controlModeMenuButton = makeMenuButton(ui->groupBox_2,
-                                                 QStringLiteral("TBtn_ControlModeMenu"),
-                                                 QStringLiteral("控制模式"),
-                                                 QStringLiteral(":/Picture/ModeSwitch.png"));
-        layout->addWidget(m_controlModeMenuButton);
+    m_controlModeMenuButton = ui->TBtn_ControlModeMenu;
+    initMenuButton(m_controlModeMenuButton,
+                   QStringLiteral("控制模式"),
+                   QStringLiteral(":/Picture/ModeSwitch.png"));
+    if (m_controlModeMenuButton) {
+        m_controlModeMenuButton->show();
         connect(m_controlModeMenuButton, &QToolButton::clicked,
                 this, &MainWindow::toggleControlModePanel);
     }
 
     const QList<QToolButton*> closeAfterNavClick = {
-        ui->TBtn_HomePage,
         ui->TBtn_PermissionPage,
-        ui->TBtn_SixAxies,
         ui->TBtn_HistoryRecord
     };
     for (QToolButton *button : closeAfterNavClick) {
@@ -781,6 +792,23 @@ void MainWindow::setupCollapsibleControlPanels()
             connect(button, &QToolButton::clicked,
                     this, &MainWindow::hideCollapsibleControlPanels);
         }
+    }
+
+    if (ui->TBtn_FixtureControl) {
+        connect(ui->TBtn_FixtureControl, &QToolButton::clicked,
+                this, &MainWindow::hideCollapsibleControlPanels);
+    }
+    if (ui->TBtn_TightenControl) {
+        connect(ui->TBtn_TightenControl, &QToolButton::clicked,
+                this, &MainWindow::hideCollapsibleControlPanels);
+    }
+    if (ui->TBtn_ChassisControl) {
+        connect(ui->TBtn_ChassisControl, &QToolButton::clicked,
+                this, &MainWindow::hideCollapsibleControlPanels);
+    }
+    if (ui->TBtn_SixAxies) {
+        connect(ui->TBtn_SixAxies, &QToolButton::clicked,
+                this, &MainWindow::hideCollapsibleControlPanels);
     }
 
     const QList<QToolButton*> closeAfterModeClick = {
@@ -806,8 +834,14 @@ void MainWindow::togglePageNavigationPanel()
     }
 
     const bool showPanel = !m_pageNavigationPopup->isVisible();
+    if (m_deviceControlPopup) {
+        m_deviceControlPopup->hide();
+    }
     if (m_controlModePopup) {
         m_controlModePopup->hide();
+    }
+    if (m_deviceControlMenuButton) {
+        m_deviceControlMenuButton->setChecked(false);
     }
     if (m_controlModeMenuButton) {
         m_controlModeMenuButton->setChecked(false);
@@ -825,6 +859,38 @@ void MainWindow::togglePageNavigationPanel()
     }
 }
 
+void MainWindow::toggleDeviceControlPanel()
+{
+    if (!m_deviceControlPopup) {
+        return;
+    }
+
+    const bool showPanel = !m_deviceControlPopup->isVisible();
+    if (m_pageNavigationPopup) {
+        m_pageNavigationPopup->hide();
+    }
+    if (m_controlModePopup) {
+        m_controlModePopup->hide();
+    }
+    if (m_pageNavigationMenuButton) {
+        m_pageNavigationMenuButton->setChecked(false);
+    }
+    if (m_controlModeMenuButton) {
+        m_controlModeMenuButton->setChecked(false);
+    }
+
+    if (showPanel) {
+        positionCollapsiblePanel(m_deviceControlPopup, m_deviceControlMenuButton);
+        m_deviceControlPopup->show();
+        m_deviceControlPopup->raise();
+    } else {
+        m_deviceControlPopup->hide();
+    }
+    if (m_deviceControlMenuButton) {
+        m_deviceControlMenuButton->setChecked(showPanel);
+    }
+}
+
 void MainWindow::toggleControlModePanel()
 {
     if (!m_controlModePopup) {
@@ -835,8 +901,14 @@ void MainWindow::toggleControlModePanel()
     if (m_pageNavigationPopup) {
         m_pageNavigationPopup->hide();
     }
+    if (m_deviceControlPopup) {
+        m_deviceControlPopup->hide();
+    }
     if (m_pageNavigationMenuButton) {
         m_pageNavigationMenuButton->setChecked(false);
+    }
+    if (m_deviceControlMenuButton) {
+        m_deviceControlMenuButton->setChecked(false);
     }
 
     if (showPanel) {
@@ -856,11 +928,17 @@ void MainWindow::hideCollapsibleControlPanels()
     if (m_pageNavigationPopup) {
         m_pageNavigationPopup->hide();
     }
+    if (m_deviceControlPopup) {
+        m_deviceControlPopup->hide();
+    }
     if (m_controlModePopup) {
         m_controlModePopup->hide();
     }
     if (m_pageNavigationMenuButton) {
         m_pageNavigationMenuButton->setChecked(false);
+    }
+    if (m_deviceControlMenuButton) {
+        m_deviceControlMenuButton->setChecked(false);
     }
     if (m_controlModeMenuButton) {
         m_controlModeMenuButton->setChecked(false);
@@ -871,6 +949,9 @@ void MainWindow::repositionCollapsibleControlPanels()
 {
     if (m_pageNavigationPopup && m_pageNavigationPopup->isVisible()) {
         positionCollapsiblePanel(m_pageNavigationPopup, m_pageNavigationMenuButton);
+    }
+    if (m_deviceControlPopup && m_deviceControlPopup->isVisible()) {
+        positionCollapsiblePanel(m_deviceControlPopup, m_deviceControlMenuButton);
     }
     if (m_controlModePopup && m_controlModePopup->isVisible()) {
         positionCollapsiblePanel(m_controlModePopup, m_controlModeMenuButton);
@@ -885,9 +966,9 @@ void MainWindow::positionCollapsiblePanel(QWidget *panel, QToolButton *anchorBut
 
     QWidget *host = ui->centralwidget;
     int rightBoundary = host->width() - 8;
-    if (ui->stackedWidget_Main) {
-        const QPoint stackRight = ui->stackedWidget_Main->mapTo(
-            host, QPoint(ui->stackedWidget_Main->width(), 0));
+    if (ui->stackedWidget_Robot) {
+        const QPoint stackRight = ui->stackedWidget_Robot->mapTo(
+            host, QPoint(ui->stackedWidget_Robot->width(), 0));
         rightBoundary = qMin(rightBoundary, stackRight.x());
     }
 
@@ -918,7 +999,6 @@ void MainWindow::setupNavigationConnections()
 
     // 导航按钮互斥：同一时刻仅保留一个页面入口为激活态。
     const QList<QToolButton*> navButtons = {
-        ui->TBtn_HomePage,
         ui->TBtn_PermissionPage,
         ui->TBtn_HistoryRecord,
         ui->TBtn_SixAxies
@@ -930,12 +1010,8 @@ void MainWindow::setupNavigationConnections()
         btn->setCheckable(true);
         btn->setAutoExclusive(true);
     }
-    if (ui->TBtn_HomePage) {
-        ui->TBtn_HomePage->setChecked(true);
-    }
 
     const QList<TechChamferToolButton*> navChamferButtons = {
-        ui->TBtn_HomePage,
         ui->TBtn_PermissionPage,
         ui->TBtn_HistoryRecord,
         ui->TBtn_SixAxies
@@ -948,12 +1024,6 @@ void MainWindow::setupNavigationConnections()
     }
     updateNavigationButtonVisuals();
 
-    connect(ui->TBtn_HomePage, &QPushButton::clicked, [=]() {
-        ui->StackedWidget->setCurrentIndex(0);
-        ui->TBtn_HomePage->setChecked(true);
-        updateNavButtonStyles(nullptr);
-    });
-
     connect(ui->TBtn_SixAxies, &QPushButton::clicked, [this]() {
         if (ui->page_SixAxies) {
             ui->StackedWidget->setCurrentWidget(ui->page_SixAxies);
@@ -962,6 +1032,64 @@ void MainWindow::setupNavigationConnections()
     });
 
     // 旧模板按钮 Btn_Switch* 已移除，页面切换统一由左侧工具按钮负责。
+}
+
+void MainWindow::setupDeviceControlConnections()
+{
+    if (!ui) {
+        return;
+    }
+
+    const QList<QToolButton*> deviceButtons = {
+        ui->TBtn_FixtureControl,
+        ui->TBtn_TightenControl,
+        ui->TBtn_ChassisControl,
+        ui->TBtn_SixAxies
+    };
+    for (QToolButton *btn : deviceButtons) {
+        if (!btn) {
+            continue;
+        }
+        btn->setCheckable(true);
+        btn->setAutoExclusive(true);
+    }
+
+    connect(ui->TBtn_FixtureControl, &QPushButton::clicked, this, [this]() {
+        if (ui->StackedWidget) {
+            ui->StackedWidget->setCurrentIndex(0);
+        }
+        if (ui->stackedWidget_Robot) {
+            ui->stackedWidget_Robot->setCurrentIndex(0);
+        }
+        if (ui->TBtn_FixtureControl) {
+            ui->TBtn_FixtureControl->setChecked(true);
+        }
+    });
+
+    connect(ui->TBtn_TightenControl, &QPushButton::clicked, this, [this]() {
+        if (ui->StackedWidget) {
+            ui->StackedWidget->setCurrentIndex(0);
+        }
+        if (ui->stackedWidget_Robot) {
+            ui->stackedWidget_Robot->setCurrentIndex(1);
+        }
+        if (ui->TBtn_TightenControl) {
+            ui->TBtn_TightenControl->setChecked(true);
+        }
+    });
+
+    connect(ui->TBtn_ChassisControl, &QPushButton::clicked, this, [this]() {
+        if (ui->StackedWidget) {
+            if (ui->page_Agv) {
+                ui->StackedWidget->setCurrentWidget(ui->page_Agv);
+            } else {
+                ui->StackedWidget->setCurrentIndex(4);
+            }
+        }
+        if (ui->TBtn_ChassisControl) {
+            ui->TBtn_ChassisControl->setChecked(true);
+        }
+    });
 }
 
 void MainWindow::setupRecordAndPermissionConnections()
@@ -980,9 +1108,6 @@ void MainWindow::setupRecordAndPermissionConnections()
             updateRecordDisplay();
             showNotification("已进入操作记录页面");
         } else {
-            if (ui->TBtn_HomePage) {
-                ui->TBtn_HomePage->setChecked(true);
-            }
             const QString tip = "权限不足：查看历史记录需要管理员权限";
             showNotification(tip);
             updateStatusTip(tip);
@@ -1278,7 +1403,6 @@ void MainWindow::updateNavigationButtonVisuals()
     }
 
     const QList<TechChamferToolButton*> navButtons = {
-        ui->TBtn_HomePage,
         ui->TBtn_PermissionPage,
         ui->TBtn_HistoryRecord,
         ui->TBtn_SixAxies
@@ -1326,9 +1450,12 @@ void MainWindow::applyToolButtonStyles(const QList<QToolButton*> &buttons)
             const QString name = btn->objectName();
             if (name == "TBtn_Stepmove" || name == "TBtn_MoveMode" ||
                 name == "TBtn_ControlMode" || name == "TBtn_RemoveWarning" ||
-                name == "TBtn_HomePage" || name == "TBtn_PermissionPage" ||
+                name == "TBtn_PermissionPage" ||
                 name == "TBtn_HistoryRecord" || name == "TBtn_SixAxies" ||
-                name == "TBtn_PageNavMenu" || name == "TBtn_ControlModeMenu") {
+                name == "TBtn_FixtureControl" || name == "TBtn_TightenControl" ||
+                name == "TBtn_ChassisControl" ||
+                name == "TBtn_PageNavMenu" || name == "TBtn_DeviceControlMenu"
+                || name == "TBtn_ControlModeMenu") {
                 continue;
             }
             btn->setStyleSheet(style);
@@ -10623,15 +10750,7 @@ void MainWindow::maybeShowZeroSpeedHintForHomePageExternalKey(int keyNumber, boo
     if (!pressed) {
         return;
     }
-    if (!ui || !ui->TBtn_HomePage || !ui->TBtn_HomePage->isChecked()) {
-        return;
-    }
-    if (!ui->StackedWidget) {
-        return;
-    }
-    const QWidget *currentPageWidget = ui->StackedWidget->currentWidget();
-    if (!currentPageWidget
-        || currentPageWidget->objectName() != QStringLiteral("page_Robot")) {
+    if (!ui || !ui->StackedWidget || ui->StackedWidget->currentWidget() != ui->page_Robot) {
         return;
     }
     if (m_stepModeUnknown) {
@@ -10707,7 +10826,7 @@ void MainWindow::maybeShowUnconfiguredStepValueHintForExternalKey(int keyNumber,
     const QLineEdit *stepEdit = nullptr;
     const QString pageObjectName = currentPageWidget->objectName();
     if (pageObjectName == QStringLiteral("page_Robot")) {
-        if (!ui->TBtn_HomePage || !ui->TBtn_HomePage->isChecked()) {
+        if (!ui->StackedWidget || ui->StackedWidget->currentWidget() != ui->page_Robot) {
             return;
         }
         if (keyNumber < 1 || keyNumber > 10) {

@@ -51,10 +51,12 @@ void MappingConfig::initDefaultMappings()
         m_controlNameMap["TBtn_craft"] = "工艺切换按钮";
         m_controlNameMap["TBtn_RemoveWarning"] = "消除报警按钮";
         m_controlNameMap["TBtn_HistoryRecord"] = "历史记录按钮";
-        m_controlNameMap["TBtn_HomePage"] = "首页按钮";
         m_controlNameMap["TBtn_PermissionPage"] = "权限页面按钮";
         m_controlNameMap["TBtn_Stepmove"] = "步进模式按钮";
         m_controlNameMap["TBtn_ControlMode"] = "控制模式按钮";
+        m_controlNameMap["TBtn_FixtureControl"] = "夹具控制按钮";
+        m_controlNameMap["TBtn_TightenControl"] = "拧紧控制按钮";
+        m_controlNameMap["TBtn_ChassisControl"] = "底盘控制按钮";
 
         // StepMove 控件名称映射
         m_controlNameMap["StepMove_悬臂组件(J1)"] = "悬臂组件";

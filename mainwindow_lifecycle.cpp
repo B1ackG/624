@@ -247,6 +247,7 @@ void MainWindow::initializePageNames()
     m_pageNames[1] = "操作记录";
     m_pageNames[2] = "管理员验证";
     m_pageNames[3] = "六自由度";
+    m_pageNames[4] = "底盘";
 }
 
 void MainWindow::initializeCorePagesAndUi()
@@ -361,27 +362,43 @@ void MainWindow::connectConstructorSignals()
 
 void MainWindow::initUI()
 {
+    qDebug() << "[启动阶段] initUI: initializeUI 开始";
     initializeUI();
+    qDebug() << "[启动阶段] initUI: initializeUI 完成，initSliderEditUI 开始";
     initSliderEditUI();
+    qDebug() << "[启动阶段] initUI: initSliderEditUI 完成，initSliderLabelUI 开始";
     initSliderLabelUI();
+    qDebug() << "[启动阶段] initUI: initSliderLabelUI 完成，initTechButtons 开始";
     initTechButtons();
+    qDebug() << "[启动阶段] initUI: initTechButtons 完成，initSpeedGaugeUI 开始";
     initSpeedGaugeUI();
+    qDebug() << "[启动阶段] initUI: initSpeedGaugeUI 完成，initRobotTotalPowerCard 开始";
     initRobotTotalPowerCard();
+    qDebug() << "[启动阶段] initUI: initRobotTotalPowerCard 完成，initInclinometerCards 开始";
     initInclinometerCards();
+    qDebug() << "[启动阶段] initUI: initInclinometerCards 完成";
 
     if (isFeatureEnabled("ui_navigation", "ui.virtual_keyboard")) {
+        qDebug() << "[启动阶段] initUI: setupVirtualKeyboard 开始";
         setupVirtualKeyboard();
+        qDebug() << "[启动阶段] initUI: setupVirtualKeyboard 完成";
     }
 
     if (isFeatureEnabled("motion_control", "motion.steering_mode")) {
+        qDebug() << "[启动阶段] initUI: setupSteeringModeControl 开始";
         setupSteeringModeControl();
+        qDebug() << "[启动阶段] initUI: setupSteeringModeControl 完成";
     }
 
     if (isBigFeatureEnabled("tcp_transmission")) {
+        qDebug() << "[启动阶段] initUI: setupTcpTransmissionUI 开始";
         setupTcpTransmissionUI();
+        qDebug() << "[启动阶段] initUI: setupTcpTransmissionUI 完成";
     }
 
+    qDebug() << "[启动阶段] initUI: setupTechBorders 开始";
     setupTechBorders();
+    qDebug() << "[启动阶段] initUI: setupTechBorders 完成";
 }
 
 void MainWindow::modbusInit()

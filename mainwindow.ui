@@ -171,102 +171,21 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
 </string>
    </property>
    <layout class="QGridLayout" name="gridLayout">
-    <item row="2" column="1" colspan="5">
-     <widget class="QLabel" name="label_Home">
-      <property name="sizePolicy">
-       <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-        <horstretch>0</horstretch>
-        <verstretch>1</verstretch>
-       </sizepolicy>
+    <item row="1" column="1">
+     <spacer name="horizontalSpacer">
+      <property name="orientation">
+       <enum>Qt::Horizontal</enum>
       </property>
-      <property name="font">
-       <font>
-        <pointsize>-1</pointsize>
-        <bold>true</bold>
-       </font>
+      <property name="sizeType">
+       <enum>QSizePolicy::Fixed</enum>
       </property>
-      <property name="styleSheet">
-       <string notr="true">font-size: 22px;
-    letter-spacing: 1px;
-    line-height: 1.3;
-    
-    /* 白色文字配蓝色边框 */
-    color: #ffffff;
-    border-left: 5px solid qlineargradient(
-        x1: 0, y1: 0, x2: 0, y2: 1,
-        stop: 0 #00aaff,
-        stop: 1 #0066cc
-    );
-    
-    
-    /* 背景效果 */
-    background: qlineargradient(
-        x1: 0, y1: 0, x2: 1, y2: 0,
-        stop: 0 rgba(0, 60, 120, 0.2),
-        stop: 0.5 rgba(0, 40, 80, 0.1),
-        stop: 1 rgba(0, 60, 120, 0.2)
-    );
-    
-    /* 布局 */
-    padding: 2px 3px;
-    margin: 10px 0 6px 0;
-    border-radius: 0 6px 6px 0;
-    
-    /* 装饰性下划线 */
-    border-bottom: 1px solid rgba(0, 150, 255, 0.3);
-    </string>
-      </property>
-      <property name="text">
-       <string>试验件一体化智能安装模块及组件</string>
-      </property>
-     </widget>
-    </item>
-    <item row="6" column="3">
-     <widget class="TechChamferToolButton" name="TBtn_ControlModeMenu">
-      <property name="sizePolicy">
-       <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
-        <horstretch>1</horstretch>
-        <verstretch>0</verstretch>
-       </sizepolicy>
-      </property>
-      <property name="minimumSize">
+      <property name="sizeHint" stdset="0">
        <size>
-        <width>129</width>
-        <height>44</height>
+        <width>40</width>
+        <height>20</height>
        </size>
       </property>
-      <property name="maximumSize">
-       <size>
-        <width>104</width>
-        <height>16777215</height>
-       </size>
-      </property>
-      <property name="font">
-       <font>
-        <pointsize>11</pointsize>
-        <bold>true</bold>
-       </font>
-      </property>
-      <property name="text">
-       <string>控制模式</string>
-      </property>
-      <property name="icon">
-       <iconset resource="res.qrc">
-        <normaloff>:/Picture/ModeSwitch.png</normaloff>:/Picture/ModeSwitch.png</iconset>
-      </property>
-      <property name="iconSize">
-       <size>
-        <width>24</width>
-        <height>24</height>
-       </size>
-      </property>
-      <property name="checkable">
-       <bool>true</bool>
-      </property>
-      <property name="toolButtonStyle">
-       <enum>Qt::ToolButtonTextBesideIcon</enum>
-      </property>
-     </widget>
+     </spacer>
     </item>
     <item row="1" column="8">
      <spacer name="horizontalSpacer_6">
@@ -284,8 +203,8 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
       </property>
      </spacer>
     </item>
-    <item row="1" column="7">
-     <spacer name="horizontalSpacer_4">
+    <item row="1" column="0">
+     <spacer name="horizontalSpacer_2">
       <property name="orientation">
        <enum>Qt::Horizontal</enum>
       </property>
@@ -294,7 +213,23 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
       </property>
       <property name="sizeHint" stdset="0">
        <size>
-        <width>150</width>
+        <width>70</width>
+        <height>20</height>
+       </size>
+      </property>
+     </spacer>
+    </item>
+    <item row="1" column="3">
+     <spacer name="horizontalSpacer_3">
+      <property name="orientation">
+       <enum>Qt::Horizontal</enum>
+      </property>
+      <property name="sizeType">
+       <enum>QSizePolicy::Fixed</enum>
+      </property>
+      <property name="sizeHint" stdset="0">
+       <size>
+        <width>300</width>
         <height>20</height>
        </size>
       </property>
@@ -318,60 +253,6 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
        <string>TextLabel</string>
       </property>
      </widget>
-    </item>
-    <item row="6" column="8">
-     <widget class="QToolButton" name="TBtn_RemoveWarning">
-      <property name="sizePolicy">
-       <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-        <horstretch>1</horstretch>
-        <verstretch>0</verstretch>
-       </sizepolicy>
-      </property>
-      <property name="minimumSize">
-       <size>
-        <width>0</width>
-        <height>44</height>
-       </size>
-      </property>
-      <property name="font">
-       <font>
-        <pointsize>11</pointsize>
-        <bold>true</bold>
-       </font>
-      </property>
-      <property name="text">
-       <string>清除报错</string>
-      </property>
-      <property name="icon">
-       <iconset resource="res.qrc">
-        <normaloff>:/Picture/RemoveWarning.png</normaloff>:/Picture/RemoveWarning.png</iconset>
-      </property>
-      <property name="iconSize">
-       <size>
-        <width>24</width>
-        <height>24</height>
-       </size>
-      </property>
-      <property name="toolButtonStyle">
-       <enum>Qt::ToolButtonTextBesideIcon</enum>
-      </property>
-     </widget>
-    </item>
-    <item row="1" column="0">
-     <spacer name="horizontalSpacer_2">
-      <property name="orientation">
-       <enum>Qt::Horizontal</enum>
-      </property>
-      <property name="sizeType">
-       <enum>QSizePolicy::Fixed</enum>
-      </property>
-      <property name="sizeHint" stdset="0">
-       <size>
-        <width>70</width>
-        <height>20</height>
-       </size>
-      </property>
-     </spacer>
     </item>
     <item row="6" column="1">
      <widget class="TechChamferToolButton" name="TBtn_DeviceControlMenu">
@@ -430,38 +311,6 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
       </property>
      </spacer>
     </item>
-    <item row="1" column="3">
-     <spacer name="horizontalSpacer_3">
-      <property name="orientation">
-       <enum>Qt::Horizontal</enum>
-      </property>
-      <property name="sizeType">
-       <enum>QSizePolicy::Fixed</enum>
-      </property>
-      <property name="sizeHint" stdset="0">
-       <size>
-        <width>300</width>
-        <height>20</height>
-       </size>
-      </property>
-     </spacer>
-    </item>
-    <item row="1" column="1">
-     <spacer name="horizontalSpacer">
-      <property name="orientation">
-       <enum>Qt::Horizontal</enum>
-      </property>
-      <property name="sizeType">
-       <enum>QSizePolicy::Fixed</enum>
-      </property>
-      <property name="sizeHint" stdset="0">
-       <size>
-        <width>40</width>
-        <height>20</height>
-       </size>
-      </property>
-     </spacer>
-    </item>
     <item row="6" column="2">
      <widget class="TechChamferToolButton" name="TBtn_PageNavMenu">
       <property name="sizePolicy">
@@ -503,6 +352,157 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
       </property>
      </widget>
     </item>
+    <item row="6" column="3">
+     <widget class="TechChamferToolButton" name="TBtn_ControlModeMenu">
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+        <horstretch>1</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="minimumSize">
+       <size>
+        <width>129</width>
+        <height>44</height>
+       </size>
+      </property>
+      <property name="maximumSize">
+       <size>
+        <width>104</width>
+        <height>16777215</height>
+       </size>
+      </property>
+      <property name="font">
+       <font>
+        <pointsize>11</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="text">
+       <string>控制模式</string>
+      </property>
+      <property name="icon">
+       <iconset resource="res.qrc">
+        <normaloff>:/Picture/ModeSwitch.png</normaloff>:/Picture/ModeSwitch.png</iconset>
+      </property>
+      <property name="iconSize">
+       <size>
+        <width>24</width>
+        <height>24</height>
+       </size>
+      </property>
+      <property name="checkable">
+       <bool>true</bool>
+      </property>
+      <property name="toolButtonStyle">
+       <enum>Qt::ToolButtonTextBesideIcon</enum>
+      </property>
+     </widget>
+    </item>
+    <item row="2" column="1" colspan="5">
+     <widget class="QLabel" name="label_Home">
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+        <horstretch>0</horstretch>
+        <verstretch>1</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">font-size: 22px;
+    letter-spacing: 1px;
+    line-height: 1.3;
+    
+    /* 白色文字配蓝色边框 */
+    color: #ffffff;
+    border-left: 5px solid qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #00aaff,
+        stop: 1 #0066cc
+    );
+    
+    
+    /* 背景效果 */
+    background: qlineargradient(
+        x1: 0, y1: 0, x2: 1, y2: 0,
+        stop: 0 rgba(0, 60, 120, 0.2),
+        stop: 0.5 rgba(0, 40, 80, 0.1),
+        stop: 1 rgba(0, 60, 120, 0.2)
+    );
+    
+    /* 布局 */
+    padding: 2px 3px;
+    margin: 10px 0 6px 0;
+    border-radius: 0 6px 6px 0;
+    
+    /* 装饰性下划线 */
+    border-bottom: 1px solid rgba(0, 150, 255, 0.3);
+    </string>
+      </property>
+      <property name="text">
+       <string>试验件一体化智能安装模块及组件</string>
+      </property>
+     </widget>
+    </item>
+    <item row="1" column="7">
+     <spacer name="horizontalSpacer_4">
+      <property name="orientation">
+       <enum>Qt::Horizontal</enum>
+      </property>
+      <property name="sizeType">
+       <enum>QSizePolicy::Fixed</enum>
+      </property>
+      <property name="sizeHint" stdset="0">
+       <size>
+        <width>150</width>
+        <height>20</height>
+       </size>
+      </property>
+     </spacer>
+    </item>
+    <item row="6" column="8">
+     <widget class="QToolButton" name="TBtn_RemoveWarning">
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+        <horstretch>1</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="minimumSize">
+       <size>
+        <width>0</width>
+        <height>44</height>
+       </size>
+      </property>
+      <property name="font">
+       <font>
+        <pointsize>11</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="text">
+       <string>清除报错</string>
+      </property>
+      <property name="icon">
+       <iconset resource="res.qrc">
+        <normaloff>:/Picture/RemoveWarning.png</normaloff>:/Picture/RemoveWarning.png</iconset>
+      </property>
+      <property name="iconSize">
+       <size>
+        <width>24</width>
+        <height>24</height>
+       </size>
+      </property>
+      <property name="toolButtonStyle">
+       <enum>Qt::ToolButtonTextBesideIcon</enum>
+      </property>
+     </widget>
+    </item>
     <item row="7" column="0" colspan="10">
      <widget class="QStackedWidget" name="StackedWidget">
       <property name="enabled">
@@ -523,7 +523,7 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
        <string notr="true">background-color:</string>
       </property>
       <property name="currentIndex">
-       <number>0</number>
+       <number>4</number>
       </property>
       <widget class="QWidget" name="page_Robot">
        <widget class="TechZonePanel" name="techZone_RobotControl" native="true">
@@ -657,7 +657,7 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
          </rect>
         </property>
         <property name="currentIndex">
-         <number>1</number>
+         <number>0</number>
         </property>
         <widget class="QWidget" name="page_Fixture">
          <widget class="TechZonePanel" name="techZone_RobotStatus" native="true">
@@ -828,7 +828,7 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
           </layout>
          </widget>
         </widget>
-        <widget class="QWidget" name="page_3">
+        <widget class="QWidget" name="page_Tighten">
          <widget class="TechZonePanel" name="techZone_RobotStatus_2" native="true">
           <property name="geometry">
            <rect>
@@ -1354,45 +1354,6 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
        </widget>
       </widget>
       <widget class="QWidget" name="page_Agv">
-       <widget class="QWidget" name="widget_5" native="true">
-        <property name="geometry">
-         <rect>
-          <x>1030</x>
-          <y>10</y>
-          <width>171</width>
-          <height>50</height>
-         </rect>
-        </property>
-        <property name="styleSheet">
-         <string notr="true">color: rgb(0, 200, 255);
-font: 800 italic 11pt &quot;Ubuntu Sans&quot;;</string>
-        </property>
-        <layout class="QGridLayout" name="gridLayout_2">
-         <item row="0" column="0">
-          <widget class="QLabel" name="label_15">
-           <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-             <horstretch>1</horstretch>
-             <verstretch>0</verstretch>
-            </sizepolicy>
-           </property>
-           <property name="text">
-            <string>电池电量</string>
-           </property>
-          </widget>
-         </item>
-         <item row="0" column="1">
-          <widget class="BatteryWidget" name="progressBar_battery1" native="true">
-           <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-             <horstretch>1</horstretch>
-             <verstretch>0</verstretch>
-            </sizepolicy>
-           </property>
-          </widget>
-         </item>
-        </layout>
-       </widget>
        <widget class="TechZonePanel" name="widget_Overall_3" native="true">
         <property name="geometry">
          <rect>
@@ -1525,7 +1486,7 @@ font: 800 italic 11pt &quot;Ubuntu Sans&quot;;</string>
        <widget class="TechZonePanel" name="techZone_RobotStatus_3" native="true">
         <property name="geometry">
          <rect>
-          <x>620</x>
+          <x>630</x>
           <y>0</y>
           <width>591</width>
           <height>581</height>
@@ -1584,103 +1545,45 @@ font: 800 italic 11pt &quot;Ubuntu Sans&quot;;</string>
           </sizepolicy>
          </property>
         </widget>
-       </widget>
-      </widget>
-      <widget class="QWidget" name="page_Tighten">
-       <widget class="TechZonePanel" name="techZone_RobotControl_2" native="true">
-        <property name="geometry">
-         <rect>
-          <x>49</x>
-          <y>370</y>
-          <width>541</width>
-          <height>160</height>
-         </rect>
-        </property>
-        <property name="title" stdset="0">
-         <string>参数控制</string>
-        </property>
-        <property name="backgroundImage" stdset="0">
-         <string>:/Picture/zonePanel.png</string>
-        </property>
-        <property name="imageBorderMargin" stdset="0">
-         <number>50</number>
-        </property>
-        <layout class="QVBoxLayout" name="verticalLayout_3">
-         <property name="topMargin">
-          <number>40</number>
+        <widget class="QWidget" name="widget_5" native="true">
+         <property name="geometry">
+          <rect>
+           <x>410</x>
+           <y>10</y>
+           <width>171</width>
+           <height>50</height>
+          </rect>
          </property>
-         <property name="bottomMargin">
-          <number>40</number>
+         <property name="styleSheet">
+          <string notr="true">color: rgb(0, 200, 255);
+font: 800 italic 11pt &quot;Ubuntu Sans&quot;;</string>
          </property>
-         <item>
-          <widget class="TechSliderEdit" name="TechSliderEdit_Robot_RobotSpeed_2" native="true">
-           <property name="minimumSize">
-            <size>
-             <width>520</width>
-             <height>80</height>
-            </size>
-           </property>
-          </widget>
-         </item>
-        </layout>
-       </widget>
-       <widget class="TechZonePanel" name="widget_Overall_2" native="true">
-        <property name="geometry">
-         <rect>
-          <x>50</x>
-          <y>0</y>
-          <width>541</width>
-          <height>340</height>
-         </rect>
-        </property>
-        <property name="title" stdset="0">
-         <string>整车状态</string>
-        </property>
-        <property name="backgroundImage" stdset="0">
-         <string>:/Picture/zonePanel.png</string>
-        </property>
-        <property name="imageBorderMargin" stdset="0">
-         <number>50</number>
-        </property>
-        <layout class="QVBoxLayout" name="verticalLayout_4">
-         <property name="leftMargin">
-          <number>90</number>
-         </property>
-         <property name="topMargin">
-          <number>20</number>
-         </property>
-         <property name="rightMargin">
-          <number>90</number>
-         </property>
-         <property name="bottomMargin">
-          <number>20</number>
-         </property>
-         <item>
-          <widget class="QLabel" name="lab_Overall_3">
-           <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-             <horstretch>0</horstretch>
-             <verstretch>0</verstretch>
-            </sizepolicy>
-           </property>
-           <property name="maximumSize">
-            <size>
-             <width>16777215</width>
-             <height>630</height>
-            </size>
-           </property>
-           <property name="text">
-            <string/>
-           </property>
-           <property name="pixmap">
-            <pixmap resource="res.qrc">:/Picture/624_Overall.png</pixmap>
-           </property>
-           <property name="scaledContents">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-        </layout>
+         <layout class="QGridLayout" name="gridLayout_2">
+          <item row="0" column="0">
+           <widget class="QLabel" name="label_15">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+              <horstretch>1</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="text">
+             <string>电池电量</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="BatteryWidget" name="progressBar_battery1" native="true">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+              <horstretch>1</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
        </widget>
       </widget>
       <widget class="QWidget" name="page">

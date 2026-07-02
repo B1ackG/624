@@ -75,6 +75,14 @@ class AGVModbusManager;
 class FeatureSwitchManager;
 class FeatureSwitchWidget;
 
+enum class ExternalKeyScene {
+    None,
+    Fixture,
+    Tighten,
+    Chassis,
+    SixAxis
+};
+
 /**
  * @class MainWindow
  * @brief 主窗口类，管理整个应用的 UI、设备通信与业务逻辑。
@@ -350,13 +358,15 @@ public:
     void setupStepMoveLineEdits();
     /** @brief 获取当前选中的步进目标寄存器（500~504） */
     int selectedStepTargetRegister() const;
+    /** @brief 获取当前选中的步进目标 AGV 501 轴号（1~4，底盘目标返回 -1） */
+    int selectedStepTargetAgvAxis() const;
     /** @brief 获取当前选中的步进目标名称 */
     QString selectedStepTargetName() const;
     /** @brief 根据模式与当前页刷新步进控制分组可用态 */
     void updateStepMoveGroupBoxState();
     /** @brief 根据模式启用或禁用步进目标按钮 */
     void updateStepTargetButtonsState();
-    /** @brief 从 AGV 501 同步点动/步进模式 UI（所有页面） */
+    /** @brief 从 AGV 502 同步点动/步进模式 UI（所有页面） */
     void syncStepModeUiByCurrentPage();
     /** @brief 将步进设置写入寄存器 */
     void writeStepMoveRegisters();
@@ -1103,15 +1113,25 @@ private:
     /** @brief 根据 AGV 寄存器缓存刷新 Main 页面状态仪表速度（20~63） */
     void refreshMainStatusSpeedFromAgvRegisters(int changedAddress);
     
-    /** @brief 处理 AGV 按键动作 */
+    /** @brief 当前外部矩阵键场景（夹具/拧紧/底盘/六轴） */
+    ExternalKeyScene activeExternalKeyScene() const;
+    /** @brief 夹具页 page_Fixture：○1~14 → AGV 501 轴 1~7 */
+    void handleFixtureExternalKey(int keyNumber, bool pressed);
+    /** @brief 拧紧页 page_Tighten：○1~8 → AGV 501 轴 8~11 */
+    void handleTightenExternalKey(int keyNumber, bool pressed);
+    /** @brief 底盘页 page_Agv：○1/2 前进后退 */
+    void handleChassisExternalKey(int keyNumber, bool pressed);
+    /** @brief 六自由度页外部键 */
+    void handleSixAxisExternalKey(int keyNumber, bool pressed);
+    /** @brief AGV 501/503/514 轴点动与步进（夹具/拧紧共用） */
+    void handleChoiceAxisExternalKey(int keyNumber, bool pressed, int minKey, int maxKey, int axisBase);
+    /** @brief 处理 AGV 底盘前进键（page_Agv ○1） */
     void handleAGVKeyAction(int keyNumber, bool pressed);
     void maybeShowZeroSpeedHintForHomePageExternalKey(int keyNumber, bool pressed);
     void maybeShowUnconfiguredStepValueHintForExternalKey(int keyNumber, bool pressed);
     bool maybeShowUnselectedStepModeHintForExternalKey(int keyNumber, bool pressed);
     void applyDefaultJogStepModeFromExternalKey();
-    bool maybeShowUnselectedMoveModeHintForExternalKey(int keyNumber, bool pressed);
-    void applyDefaultJointMoveModeFromExternalKey();
-    /** @brief 处理第二套 AGV 按键动作 */
+    /** @brief 处理 AGV 底盘后退键（page_Agv ○2） */
     void handleAGVKey2Action(int keyNumber, bool pressed);
     /** @brief 检查首页机械臂高度/长度互锁并返回提示语（空表示无互锁） */
     QString robotInterlockHintMessage() const;

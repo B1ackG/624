@@ -156,7 +156,12 @@ void TechArcGauge::paintEvent(QPaintEvent *)
     painter.drawArc(rect.adjusted(10, 10, -10, -10), startAngle * 16, spanAngle * 16);
 
     // 绘制当前值环
-    float ratio = (m_value - m_minimum) / (m_maximum - m_minimum);
+    const double range = m_maximum - m_minimum;
+    float ratio = 0.0f;
+    if (!qFuzzyIsNull(range)) {
+        ratio = static_cast<float>((m_value - m_minimum) / range);
+    }
+    ratio = qBound(0.0f, ratio, 1.0f);
     float valueSpan = spanAngle * ratio;
     
     QPen valuePen;

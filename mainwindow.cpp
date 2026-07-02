@@ -1536,6 +1536,19 @@ bool isBackgroundOnlyPanel(const TechZonePanel *panel)
     return panel->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly).isEmpty();
 }
 
+bool shouldUseQmlSpeedGauge()
+{
+    const QByteArray overrideValue = qgetenv("TECH_USE_QML_SPEED_GAUGE");
+    if (!overrideValue.isEmpty()) {
+        return overrideValue == "1" || overrideValue.toLower() == "true";
+    }
+
+    const QString platform = QGuiApplication::platformName().toLower();
+    return platform != QStringLiteral("eglfs")
+        && platform != QStringLiteral("wayland")
+        && platform != QStringLiteral("linuxfb");
+}
+
 } // namespace
 
 void MainWindow::setupTechBorders()
@@ -1824,6 +1837,48 @@ void MainWindow::initSpeedGaugeUI()
         ui->techZone_RobotStatus->layout()->activate();
     }
 
+    auto useCppSpeedGaugeFallback = [this](const QString &reason) {
+        qCWarning(lcMainWindow) << "QML 速度仪表跳过，使用 C++ 速度仪表:" << reason;
+
+        if (m_speedGaugeQml) {
+            delete m_speedGaugeQml;
+            m_speedGaugeQml = nullptr;
+        }
+
+        if (ui->AGV_speedGauge) {
+            ui->AGV_speedGauge->setRange(0, 900);
+            ui->AGV_speedGauge->setTitle(QStringLiteral("行驶速度"));
+            ui->AGV_speedGauge->setUnit(QStringLiteral("mm/s"));
+            ui->AGV_speedGauge->setPrecision(0);
+            ui->AGV_speedGauge->setValue(0);
+            ui->AGV_speedGauge->show();
+            qCDebug(lcMainWindow) << "C++ 速度仪表初始化完成 - 量程: 0-900 mm/s";
+        }
+    };
+
+    if (!isFeatureEnabled("modbus_agv", "agv.speed_gauge")) {
+        useCppSpeedGaugeFallback(QStringLiteral("功能开关 agv.speed_gauge 已关闭"));
+        return;
+    }
+
+    if (!ui->AGV_speedGauge) {
+        qCWarning(lcMainWindow) << "未找到 AGV_speedGauge，跳过速度仪表初始化";
+        return;
+    }
+
+    QWidget *speedGaugeParent = ui->AGV_speedGauge->parentWidget();
+    if (!speedGaugeParent) {
+        useCppSpeedGaugeFallback(QStringLiteral("AGV_speedGauge 没有父控件"));
+        return;
+    }
+
+    if (!shouldUseQmlSpeedGauge()) {
+        useCppSpeedGaugeFallback(
+            QStringLiteral("当前 Qt 平台 %1 默认禁用 QML 速度仪表；如需强制启用，设置 TECH_USE_QML_SPEED_GAUGE=1")
+                .arg(QGuiApplication::platformName()));
+        return;
+    }
+
     // 1. 创建 QQuickWidget 来承载 QML
     m_speedGaugeQml = new QQuickWidget(this);
     m_speedGaugeQml->setResizeMode(QQuickWidget::SizeRootObjectToView);
@@ -1840,15 +1895,17 @@ void MainWindow::initSpeedGaugeUI()
             }, Qt::UniqueConnection);
     m_speedGaugeQml->setSource(QUrl("qrc:/TechSpeedGauge.qml"));
 
-    // 2. 将原本放置 TechSpeedGauge 的布局或位置替换掉
-    if (ui->AGV_speedGauge) {
-        QWidget *parent = ui->AGV_speedGauge->parentWidget();
-        m_speedGaugeQml->setParent(parent);
-        m_speedGaugeQml->setGeometry(ui->AGV_speedGauge->geometry());
-        ui->AGV_speedGauge->hide(); // 隐藏旧的 C++ 控件
-        m_speedGaugeQml->show();
-        m_speedGaugeQml->raise();
+    if (m_speedGaugeQml->status() == QQuickWidget::Error || !m_speedGaugeQml->rootObject()) {
+        useCppSpeedGaugeFallback(QStringLiteral("TechSpeedGauge.qml 加载失败或 rootObject 为空"));
+        return;
     }
+
+    // 2. 将原本放置 TechSpeedGauge 的布局或位置替换掉
+    m_speedGaugeQml->setParent(speedGaugeParent);
+    m_speedGaugeQml->setGeometry(ui->AGV_speedGauge->geometry());
+    ui->AGV_speedGauge->hide(); // 隐藏旧的 C++ 控件
+    m_speedGaugeQml->show();
+    m_speedGaugeQml->raise();
 
     // 3. 初始化 QML 属性
     QQuickItem *rootItem = m_speedGaugeQml->rootObject();
@@ -1860,12 +1917,17 @@ void MainWindow::initSpeedGaugeUI()
 // 示例：更新速度值
 void MainWindow::updateSpeed(qreal newSpeed)
 {
-    if (!m_speedGaugeQml || !m_speedGaugeQml->rootObject()) {
+    const qreal clampedSpeed = qBound<qreal>(0.0, newSpeed, 900.0);
+    if (m_hasLastAgvSpeed && qAbs(clampedSpeed - m_lastAgvSpeed) < 0.5) {
         return;
     }
 
-    const qreal clampedSpeed = qBound<qreal>(0.0, newSpeed, 900.0);
-    if (m_hasLastAgvSpeed && qAbs(clampedSpeed - m_lastAgvSpeed) < 0.5) {
+    if (!m_speedGaugeQml || !m_speedGaugeQml->rootObject()) {
+        if (ui->AGV_speedGauge) {
+            ui->AGV_speedGauge->setValue(clampedSpeed);
+            m_lastAgvSpeed = clampedSpeed;
+            m_hasLastAgvSpeed = true;
+        }
         return;
     }
 
@@ -1921,6 +1983,18 @@ MainWindow::AgvSpeedGaugeState MainWindow::currentAgvSpeedGaugeState() const
 void MainWindow::applyAgvSpeedGaugeState(const AgvSpeedGaugeState &state, bool force)
 {
     if (!m_speedGaugeQml || !m_speedGaugeQml->rootObject()) {
+        if (ui->AGV_speedGauge) {
+            if (!force && m_hasLastAgvSpeedGaugeState && state == m_lastAgvSpeedGaugeState) {
+                return;
+            }
+            ui->AGV_speedGauge->setObstacleStatus(
+                state.touchFront || state.avoidFrontState > 0,
+                state.touchBack || state.avoidBackState > 0,
+                state.touchLeft || state.avoidLeftState > 0,
+                state.touchRight || state.avoidRightState > 0);
+            m_lastAgvSpeedGaugeState = state;
+            m_hasLastAgvSpeedGaugeState = true;
+        }
         return;
     }
     if (!force && m_hasLastAgvSpeedGaugeState && state == m_lastAgvSpeedGaugeState) {
@@ -2198,6 +2272,7 @@ void MainWindow::initSliderEditUI()
                 this, [this](double /*oldValue*/, double newValue) {
                     const double speedPercent = qBound(0.0, newValue, 100.0);
                     const int speedValue = qBound(0, static_cast<int>(qRound(speedPercent)), 100);
+                    // docs/624.csv: AGV 5001 为点动速度(0-100%)；10000/10001 为备用同义组，上位机采用 5001
                     writeToAGVDevice(5001, speedValue);
 
                     qCDebug(lcMainWindow) << "RobotSpeed(%)直写AGV地址5001, 值:" << speedValue;
@@ -3557,25 +3632,340 @@ QString MainWindow::robotInterlockHintMessage() const
 }
 
 // 在 handleMatrixKeyAction 函数中修改 ○1 按键的处理
-void MainWindow::handleMatrixKeyAction(int keyNumber, bool pressed)
+ExternalKeyScene MainWindow::activeExternalKeyScene() const
 {
-    // 获取当前页面
-    int currentPage = ui->StackedWidget->currentIndex();
-    QString pageName = m_pageNames.value(currentPage, "未知");
-    const bool isRobotPage = (currentPage == 0 || pageName == "机械臂" || pageName == "page_Robot");
-    const bool isSixAxisPage = (currentPage == 3 || pageName == "六自由度" || pageName == "page_SixAxies");
-
-    if (isRobotPage || isSixAxisPage) {
-        const bool stepModeHintShown = maybeShowUnselectedStepModeHintForExternalKey(keyNumber, pressed);
-        const bool moveModeHintShown = maybeShowUnselectedMoveModeHintForExternalKey(keyNumber, pressed);
-        if (stepModeHintShown || moveModeHintShown) {
-            return;
-        }
+    if (!ui || !ui->StackedWidget) {
+        return ExternalKeyScene::None;
     }
 
-    // 首页外部按键提示：
-    // ○1/○2 检查主设备地址150的bit1；○3/○4 检查bit2。
-    if (isRobotPage && pressed && keyNumber >= 1 && keyNumber <= 4) {
+    QWidget *const currentPage = ui->StackedWidget->currentWidget();
+    if (!currentPage) {
+        return ExternalKeyScene::None;
+    }
+
+    if (currentPage == ui->page_SixAxies) {
+        return ExternalKeyScene::SixAxis;
+    }
+    if (currentPage == ui->page_Agv) {
+        return ExternalKeyScene::Chassis;
+    }
+    if (currentPage == ui->page_Robot && ui->stackedWidget_Robot) {
+        QWidget *const robotSubPage = ui->stackedWidget_Robot->currentWidget();
+        if (robotSubPage == ui->page_Fixture) {
+            return ExternalKeyScene::Fixture;
+        }
+        if (robotSubPage == ui->page_Tighten) {
+            return ExternalKeyScene::Tighten;
+        }
+    }
+    return ExternalKeyScene::None;
+}
+
+void MainWindow::handleChoiceAxisExternalKey(int keyNumber, bool pressed,
+                                             int minKey, int maxKey, int axisBase)
+{
+    if (keyNumber < minKey || keyNumber > maxKey) {
+        return;
+    }
+
+    const int axis = (keyNumber + 1) / 2 + axisBase;
+    const bool isOddKey = (keyNumber % 2) == 1;
+
+    if (!m_stepModeUnknown && m_stepModeEnabled) {
+        if (!pressed) {
+            m_robotExternalKeyPressed[keyNumber] = false;
+            return;
+        }
+
+        if (m_robotExternalKeyPressed.value(keyNumber, false)) {
+            qCDebug(lcMainWindow) << "步进外部按键去重：按键○" << keyNumber << "重复按下已忽略";
+            return;
+        }
+
+        const int selectedAxis = selectedStepTargetAgvAxis();
+        if (selectedAxis > 0 && axis <= 4 && axis != selectedAxis) {
+            qCDebug(lcMainWindow) << "步进外部按键忽略：按键○" << keyNumber
+                                  << "轴" << axis << "与当前目标轴" << selectedAxis << "不匹配";
+            return;
+        }
+
+        if (!m_stepValueEdit) {
+            qCDebug(lcMainWindow) << "步进外部按键忽略：未找到 lineEdit_StepValue";
+            return;
+        }
+
+        bool ok = false;
+        double stepValue = m_stepValueEdit->text().toDouble(&ok);
+        if (!ok) {
+            qCDebug(lcMainWindow) << "步进外部按键忽略：步进值无效" << m_stepValueEdit->text();
+            return;
+        }
+        if (isOddKey) {
+            stepValue = -stepValue;
+        }
+
+        m_robotExternalKeyPressed[keyNumber] = true;
+        const quint64 seq = ++m_robotExternalWriteSeq;
+        const int stepValueInt = static_cast<int>(stepValue);
+
+        writeToAGVDevice(501, axis, true);
+        writeToAGVDevice(503, stepValueInt, true);
+
+        auto stagedWrite514 = [this, seq]() {
+            if (seq != m_robotExternalWriteSeq) {
+                return;
+            }
+            writeToAGVDevice(514, 1, true);
+        };
+        QTimer::singleShot(35, this, stagedWrite514);
+        QTimer::singleShot(90, this, stagedWrite514);
+        QTimer::singleShot(150, this, stagedWrite514);
+
+        qCDebug(lcMainWindow) << "ChoiceAxis(步进) 按键○" << keyNumber
+                              << "501=" << axis << "503=" << stepValueInt << "514=1";
+        return;
+    }
+
+    if (m_stepModeUnknown) {
+        if (pressed) {
+            qCDebug(lcMainWindow) << "ChoiceAxis外部按键忽略：当前模式未确定，按键○" << keyNumber;
+        }
+        return;
+    }
+
+    int value514 = 0;
+    if (pressed) {
+        value514 = isOddKey ? 4 : 2;
+        m_robotExternalKeyPressed[keyNumber] = true;
+        m_robotActiveKey = keyNumber;
+        const quint64 seq = ++m_robotExternalWriteSeq;
+
+        writeToAGVDevice(501, axis, true);
+
+        auto stagedWrite514 = [this, keyNumber, value514, seq]() {
+            if (seq != m_robotExternalWriteSeq) {
+                return;
+            }
+            if (m_robotActiveKey != keyNumber) {
+                return;
+            }
+            if (!m_robotExternalKeyPressed.value(keyNumber, false)) {
+                return;
+            }
+            writeToAGVDevice(514, value514, true);
+        };
+        QTimer::singleShot(25, this, stagedWrite514);
+        QTimer::singleShot(90, this, stagedWrite514);
+    } else {
+        value514 = 0;
+        m_robotExternalKeyPressed[keyNumber] = false;
+        if (m_robotActiveKey == keyNumber) {
+            m_robotActiveKey = -1;
+        }
+        ++m_robotExternalWriteSeq;
+        writeToAGVDevice(514, 0, true);
+    }
+
+    qCDebug(lcMainWindow) << "ChoiceAxis(点动) 按键○" << keyNumber
+                          << (pressed ? "按下" : "释放")
+                          << "501=" << (pressed ? axis : -1)
+                          << "514=" << value514;
+}
+
+void MainWindow::handleFixtureExternalKey(int keyNumber, bool pressed)
+{
+    maybeShowZeroSpeedHintForHomePageExternalKey(keyNumber, pressed);
+    if (m_stepModeEnabled) {
+        maybeShowUnconfiguredStepValueHintForExternalKey(keyNumber, pressed);
+    }
+    handleChoiceAxisExternalKey(keyNumber, pressed, 1, 14, 0);
+}
+
+void MainWindow::handleTightenExternalKey(int keyNumber, bool pressed)
+{
+    maybeShowZeroSpeedHintForHomePageExternalKey(keyNumber, pressed);
+    if (m_stepModeEnabled) {
+        maybeShowUnconfiguredStepValueHintForExternalKey(keyNumber, pressed);
+    }
+    handleChoiceAxisExternalKey(keyNumber, pressed, 1, 8, 7);
+}
+
+void MainWindow::handleChassisExternalKey(int keyNumber, bool pressed)
+{
+    maybeShowZeroSpeedHintForHomePageExternalKey(keyNumber, pressed);
+    if (keyNumber == 1) {
+        handleAGVKeyAction(keyNumber, pressed);
+    } else if (keyNumber == 2) {
+        handleAGVKey2Action(keyNumber, pressed);
+    }
+}
+
+void MainWindow::handleSixAxisExternalKey(int keyNumber, bool pressed)
+{
+    if (keyNumber == 13 || keyNumber == 14) {
+        if (!pressed) {
+            writeToAGVDevice(514, 0, true);
+            return;
+        }
+
+        const int value514 = (keyNumber == 13) ? 4 : 2;
+        writeToAGVDevice(600, 5, true);
+        writeToAGVDevice(514, value514, true);
+
+        qCDebug(lcMainWindow) << "六自由度页面外部按键○" << keyNumber
+                              << "写入 AGV 600=5, 514=" << value514;
+        return;
+    }
+
+    if (keyNumber < 1 || keyNumber > 12) {
+        return;
+    }
+
+    if (!m_stepModeUnknown && m_stepModeEnabled) {
+        if (!pressed) {
+            m_sixAxisExternalKeyPressed[keyNumber] = false;
+            if (m_sixAxisActiveKey == keyNumber) {
+                m_sixAxisActiveKey = -1;
+            }
+            ++m_sixAxisExternalWriteSeq;
+            writeToAGVDevice(601, 0, true);
+            writeToAGVDevice(615, 0, true);
+            QTimer::singleShot(35, this, [this]() {
+                writeToAGVDevice(601, 0, true);
+                writeToAGVDevice(615, 0, true);
+            });
+
+            QLineEdit *sixStepValueEdit = findChild<QLineEdit*>("lineEdit_SixAxies_StepValue");
+            if (sixStepValueEdit) {
+                sixStepValueEdit->clear();
+            }
+            return;
+        }
+
+        if (m_sixAxisExternalKeyPressed.value(keyNumber, false)) {
+            qCDebug(lcMainWindow) << "六轴步进外部按键去重：按键○" << keyNumber << "重复按下已忽略";
+            return;
+        }
+
+        QLineEdit *sixStepValueEdit = findChild<QLineEdit*>("lineEdit_SixAxies_StepValue");
+        if (!sixStepValueEdit) {
+            qCDebug(lcMainWindow) << "六轴步进外部按键忽略：未找到lineEdit_SixAxies_StepValue";
+            return;
+        }
+
+        bool ok = false;
+        double rawStepValue = sixStepValueEdit->text().toDouble(&ok);
+        if (!ok) {
+            qCDebug(lcMainWindow) << "六轴步进外部按键忽略：步进值无效" << sixStepValueEdit->text();
+            return;
+        }
+
+        const int axisIndex = (keyNumber + 1) / 2;
+
+        int selectedAxisIndex = -1;
+        QString selectedTargetText;
+        if (m_sixAxisStepTargetGroup && m_sixAxisStepTargetGroup->checkedButton()) {
+            const QAbstractButton *checkedBtn = m_sixAxisStepTargetGroup->checkedButton();
+            selectedTargetText = checkedBtn->text();
+            const QString checkedObjectName = checkedBtn->objectName();
+            if (checkedObjectName == "btnStepTargetSixAxis1") selectedAxisIndex = 1;
+            else if (checkedObjectName == "btnStepTargetSixAxis2") selectedAxisIndex = 2;
+            else if (checkedObjectName == "btnStepTargetSixAxis3") selectedAxisIndex = 3;
+            else if (checkedObjectName == "btnStepTargetSixAxis4") selectedAxisIndex = 4;
+            else if (checkedObjectName == "btnStepTargetSixAxis5") selectedAxisIndex = 5;
+            else if (checkedObjectName == "btnStepTargetSixAxis6") selectedAxisIndex = 6;
+        }
+
+        if (selectedAxisIndex != axisIndex) {
+            qCDebug(lcMainWindow) << "六轴步进外部按键忽略：按键○" << keyNumber
+                                  << "与当前目标轴" << selectedTargetText << "不匹配";
+            return;
+        }
+
+        const bool isOddKey = ((keyNumber % 2) == 1);
+        if (isOddKey) {
+            rawStepValue = -rawStepValue;
+        }
+
+        const int stepValueInt = static_cast<int>(rawStepValue);
+        m_sixAxisExternalKeyPressed[keyNumber] = true;
+        m_sixAxisActiveKey = keyNumber;
+        const quint64 seq = ++m_sixAxisExternalWriteSeq;
+
+        writeToAGVDevice(614, axisIndex, true);
+
+        auto stagedWrite601 = [this, seq, keyNumber, stepValueInt]() {
+            if (seq != m_sixAxisExternalWriteSeq) {
+                return;
+            }
+            if (m_sixAxisActiveKey != keyNumber) {
+                return;
+            }
+            if (!m_sixAxisExternalKeyPressed.value(keyNumber, false)) {
+                return;
+            }
+            writeToAGVDevice(601, stepValueInt, true);
+        };
+
+        auto stagedWrite615 = [this, seq, keyNumber]() {
+            if (seq != m_sixAxisExternalWriteSeq) {
+                return;
+            }
+            if (m_sixAxisActiveKey != keyNumber) {
+                return;
+            }
+            if (!m_sixAxisExternalKeyPressed.value(keyNumber, false)) {
+                return;
+            }
+            writeToAGVDevice(615, 1, true);
+        };
+
+        QTimer::singleShot(20, this, stagedWrite601);
+        QTimer::singleShot(70, this, stagedWrite601);
+        QTimer::singleShot(120, this, stagedWrite615);
+        QTimer::singleShot(180, this, stagedWrite615);
+
+        qCDebug(lcMainWindow) << "六轴步进外部按键○" << keyNumber
+                              << "-> 614=" << axisIndex
+                              << "601=" << stepValueInt
+                              << "615=1";
+        return;
+    }
+
+    if (m_stepModeUnknown) {
+        if (pressed) {
+            qCDebug(lcMainWindow) << "六自由度外部按键忽略：当前模式未确定，按键○" << keyNumber;
+        }
+        return;
+    }
+
+    if (!pressed) {
+        writeToAGVDevice(613, 0, true);
+        return;
+    }
+
+    const int groupIndex = (keyNumber + 1) / 2;
+    const int signedCommand = (keyNumber % 2 == 1) ? -groupIndex : groupIndex;
+    const quint16 encoded = static_cast<quint16>(signedCommand);
+    writeToAGVDevice(613, static_cast<int>(encoded), true);
+
+    qCDebug(lcMainWindow) << "六自由度外部按键○" << keyNumber
+                          << "-> 地址613写入" << signedCommand
+                          << "(补码:" << encoded << ")";
+}
+
+void MainWindow::handleMatrixKeyAction(int keyNumber, bool pressed)
+{
+    const ExternalKeyScene scene = activeExternalKeyScene();
+    if (scene == ExternalKeyScene::None) {
+        return;
+    }
+
+    if (maybeShowUnselectedStepModeHintForExternalKey(keyNumber, pressed)) {
+        return;
+    }
+
+    if (scene == ExternalKeyScene::Fixture && pressed && keyNumber >= 1 && keyNumber <= 4) {
         if (!m_mainRegister150Valid && MainDeviceModbusApi::isReady(m_modbusManager)) {
             MainDeviceModbusApi::readHoldingRegisters(m_modbusManager, 150, 1);
         }
@@ -3593,525 +3983,32 @@ void MainWindow::handleMatrixKeyAction(int keyNumber, bool pressed)
         }
     }
 
-    // 外部按钮逻辑门禁：
-    // - 点动模式：仅允许在[关节]模式下执行；
-    // - 步进模式：允许执行（由按键映射与目标选择进一步约束）。
-    // 释放事件仍继续处理，避免切模后寄存器保持在按下态。
-    if ((!m_stepModeEnabled && !m_isJointMode) && pressed) {
-        qCDebug(lcMainWindow) << "外部按键忽略：当前未处于可执行模式，按键○" << keyNumber
-                 << (pressed ? "按下" : "释放");
-        return;
+    switch (scene) {
+    case ExternalKeyScene::Fixture:
+        handleFixtureExternalKey(keyNumber, pressed);
+        break;
+    case ExternalKeyScene::Tighten:
+        handleTightenExternalKey(keyNumber, pressed);
+        break;
+    case ExternalKeyScene::Chassis:
+        handleChassisExternalKey(keyNumber, pressed);
+        break;
+    case ExternalKeyScene::SixAxis:
+        handleSixAxisExternalKey(keyNumber, pressed);
+        break;
+    default:
+        break;
     }
-
-    // 六自由度页面（第4页）外部键逻辑：
-    // - ○13/○14：固定写500=5，514=4/2；释放时514回0；
-    // - 点动模式：按键○1~○12映射到613写入±1~±6；
-    // - 步进模式：按键○1~○12映射轴1~6，写614轴号、601步进值（奇数键写相反数），再写615触发。
-    if (isSixAxisPage) {
-        if (keyNumber == 13 || keyNumber == 14) {
-            if (!pressed) {
-                writeToMainDevice(514, 0);
-                return;
-            }
-
-            const int value514 = (keyNumber == 13) ? 4 : 2;
-            writeToMainDevice(500, 5);
-            writeToMainDevice(514, value514);
-
-            qCDebug(lcMainWindow) << "六自由度页面外部按键○" << keyNumber
-                                  << "写入 500=5, 514=" << value514;
-            return;
-        }
-
-        if (keyNumber < 1 || keyNumber > 12) {
-            return;
-        }
-
-        if (!m_stepModeUnknown && m_stepModeEnabled) {
-            if (!pressed) {
-                m_sixAxisExternalKeyPressed[keyNumber] = false;
-                if (m_sixAxisActiveKey == keyNumber) {
-                    m_sixAxisActiveKey = -1;
-                }
-                ++m_sixAxisExternalWriteSeq;
-                writeToAGVDevice(601, 0, true);
-                writeToAGVDevice(615, 0, true);
-                QTimer::singleShot(35, this, [this]() {
-                    writeToAGVDevice(601, 0, true);
-                    writeToAGVDevice(615, 0, true);
-                });
-
-                QLineEdit *sixStepValueEdit = findChild<QLineEdit*>("lineEdit_SixAxies_StepValue");
-                if (sixStepValueEdit) {
-                    sixStepValueEdit->clear();
-                }
-                return;
-            }
-
-            if (m_sixAxisExternalKeyPressed.value(keyNumber, false)) {
-                qCDebug(lcMainWindow) << "六轴步进外部按键去重：按键○" << keyNumber << "重复按下已忽略";
-                return;
-            }
-
-            QLineEdit *sixStepValueEdit = findChild<QLineEdit*>("lineEdit_SixAxies_StepValue");
-            if (!sixStepValueEdit) {
-                qCDebug(lcMainWindow) << "六轴步进外部按键忽略：未找到lineEdit_SixAxies_StepValue";
-                return;
-            }
-
-            bool ok = false;
-            double rawStepValue = sixStepValueEdit->text().toDouble(&ok);
-            if (!ok) {
-                qCDebug(lcMainWindow) << "六轴步进外部按键忽略：步进值无效" << sixStepValueEdit->text();
-                return;
-            }
-
-            const int axisIndex = (keyNumber + 1) / 2;       // ○1/2->1 ... ○11/12->6
-
-            // 门禁：仅当当前选中的“六轴步进目标轴”与外部按键对应轴一致时，才允许执行步进写入
-            int selectedAxisIndex = -1;
-            QString selectedTargetText;
-            if (m_sixAxisStepTargetGroup && m_sixAxisStepTargetGroup->checkedButton()) {
-                const QAbstractButton *checkedBtn = m_sixAxisStepTargetGroup->checkedButton();
-                selectedTargetText = checkedBtn->text();
-                const QString checkedObjectName = checkedBtn->objectName();
-                if (checkedObjectName == "btnStepTargetSixAxis1") selectedAxisIndex = 1;
-                else if (checkedObjectName == "btnStepTargetSixAxis2") selectedAxisIndex = 2;
-                else if (checkedObjectName == "btnStepTargetSixAxis3") selectedAxisIndex = 3;
-                else if (checkedObjectName == "btnStepTargetSixAxis4") selectedAxisIndex = 4;
-                else if (checkedObjectName == "btnStepTargetSixAxis5") selectedAxisIndex = 5;
-                else if (checkedObjectName == "btnStepTargetSixAxis6") selectedAxisIndex = 6;
-            }
-
-            if (selectedAxisIndex != axisIndex) {
-                qCDebug(lcMainWindow) << "六轴步进外部按键忽略：按键○" << keyNumber
-                                      << "与当前目标轴" << selectedTargetText << "不匹配";
-                return;
-            }
-
-            const bool isOddKey = ((keyNumber % 2) == 1);    // 奇数键写相反数
-            if (isOddKey) {
-                rawStepValue = -rawStepValue;
-            }
-
-            const int stepValueInt = static_cast<int>(rawStepValue);
-            m_sixAxisExternalKeyPressed[keyNumber] = true;
-            m_sixAxisActiveKey = keyNumber;
-            const quint64 seq = ++m_sixAxisExternalWriteSeq;
-
-            writeToAGVDevice(614, axisIndex, true);
-
-            auto stagedWrite601 = [this, seq, keyNumber, stepValueInt]() {
-                if (seq != m_sixAxisExternalWriteSeq) {
-                    return;
-                }
-                if (m_sixAxisActiveKey != keyNumber) {
-                    return;
-                }
-                if (!m_sixAxisExternalKeyPressed.value(keyNumber, false)) {
-                    return;
-                }
-                writeToAGVDevice(601, stepValueInt, true);
-            };
-
-            auto stagedWrite615 = [this, seq, keyNumber]() {
-                if (seq != m_sixAxisExternalWriteSeq) {
-                    return;
-                }
-                if (m_sixAxisActiveKey != keyNumber) {
-                    return;
-                }
-                if (!m_sixAxisExternalKeyPressed.value(keyNumber, false)) {
-                    return;
-                }
-                writeToAGVDevice(615, 1, true);
-            };
-
-            QTimer::singleShot(20, this, stagedWrite601);
-            QTimer::singleShot(70, this, stagedWrite601);
-            QTimer::singleShot(120, this, stagedWrite615);
-            QTimer::singleShot(180, this, stagedWrite615);
-
-            qCDebug(lcMainWindow) << "六轴步进外部按键○" << keyNumber
-                                  << "-> 614=" << axisIndex
-                                  << "601=" << stepValueInt
-                                  << "615=1";
-            return;
-        }
-
-        if (m_stepModeUnknown) {
-            if (pressed) {
-                qCDebug(lcMainWindow) << "六自由度外部按键忽略：当前模式未确定，按键○" << keyNumber;
-            }
-            return;
-        }
-
-        if (!pressed) {
-            writeToAGVDevice(613, 0, true);
-            return;
-        }
-
-        const int groupIndex = (keyNumber + 1) / 2;       // ○1/2->1 ... ○11/12->6
-        const int signedCommand = (keyNumber % 2 == 1) ? -groupIndex : groupIndex;
-        const quint16 encoded = static_cast<quint16>(signedCommand); // 负数按补码写入
-        writeToAGVDevice(613, static_cast<int>(encoded), true);
-
-        qCDebug(lcMainWindow) << "六自由度外部按键○" << keyNumber
-                              << "-> 地址613写入" << signedCommand
-                              << "(补码:" << encoded << ")";
-        return;
-    }
-
-    // 除第1页（机械臂）、第4页（六自由度）以及第5页（AGV控制）外，其他页面外部按键统一不响应。
-    bool isAgvPage = (currentPage == 4);
-    if (!isRobotPage && !isSixAxisPage && !isAgvPage) {
-        return;
-    }
-
-    // AGV控制页面（第5页）外部按键逻辑：
-    // ○13/○14：向500写入5，向514写入4/2 (点动/步进模式下)
-    if (isAgvPage) {
-        if (keyNumber != 13 && keyNumber != 14) {
-            return;
-        }
-
-        if (!pressed) {
-            writeToMainDevice(514, 0);
-            return;
-        }
-
-        // 点动、步进模式下执行
-        if (!m_moveModeUnknown && (m_isJointMode || m_stepModeEnabled)) {
-            const int value514 = (keyNumber == 13) ? 4 : 2;
-            
-            // 先写目标轴(500=5)，再写动作(514)
-            writeToMainDevice(500, 5);
-            
-            // 延时写514以确保PLC逻辑正确识别
-            QTimer::singleShot(50, this, [this, value514]() {
-                writeToMainDevice(514, value514);
-            });
-
-            qCDebug(lcMainWindow) << "AGV页面外部按键○" << keyNumber
-                                  << "写入 500=5, 514=" << value514;
-        }
-        return;
-    }
-
-    // 特殊处理：如果是机械臂页面（索引为0），执行唯一的 500/514 寄存器逻辑并直接返回
-    if (isRobotPage) {
-        // 将原AGV页面的○1/○2动作迁移为首页上的○9/○10。
-        if (keyNumber == 9) {
-            handleAGVKeyAction(keyNumber, pressed);
-            return;
-        }
-        if (keyNumber == 10) {
-            handleAGVKey2Action(keyNumber, pressed);
-            return;
-        }
-
-        auto recordRobotExternalMotion = [this](int key, bool isPressed) {
-            if (!m_recorder || key < 1 || key > 8) {
-                return;
-            }
-
-            const int axisIndex = (key - 1) / 2;
-            const bool isOddKey = (key % 2) == 1;
-
-            QString componentName;
-            QString unit;
-            QString oddAction;
-            QString evenAction;
-
-            switch (axisIndex) {
-            case 0:
-                componentName = "悬臂角度";
-                unit = "°";
-                oddAction = "减小";
-                evenAction = "增大";
-                break;
-            case 1:
-                componentName = "升降高度";
-                unit = "mm";
-                oddAction = "下降";
-                evenAction = "上升";
-                break;
-            case 2:
-                componentName = "悬臂长度";
-                unit = "mm";
-                oddAction = "缩短";
-                evenAction = "伸长";
-                break;
-            case 3:
-                componentName = "柔顺角度";
-                unit = "°";
-                oddAction = "负向旋转";
-                evenAction = "正向旋转";
-                break;
-            default:
-                return;
-            }
-
-            const double currentValue = getAxisCurrentValue(axisIndex + 1);
-            double globalSpeedPercent = getSliderEditValue("TechSliderEdit_Robot_RobotSpeed");
-            if (globalSpeedPercent <= 0.0) {
-                globalSpeedPercent = getSliderEditValue("TechSliderEdit_EOAT_RotationSpeed");
-            }
-
-            OperationRecord record;
-            record.timestamp = QDateTime::currentDateTime();
-            record.pageName = "机械臂";
-            record.controlName = QString("外部按键○%1").arg(key);
-            record.controlType = "MatrixKey";
-            record.operation = isPressed ? "external_motion_start" : "external_motion_stop";
-            record.oldValue = "";
-
-            if (isPressed) {
-                record.newValue = QString("%1当前为：%2%3，正在以%4%（机器人全局速度）%5")
-                                      .arg(componentName)
-                                      .arg(currentValue, 0, 'f', 1)
-                                      .arg(unit)
-                                      .arg(globalSpeedPercent, 0, 'f', 0)
-                                      .arg(isOddKey ? oddAction : evenAction);
-            } else {
-                record.newValue = QString("运动停止，当前%1为%2%3")
-                                      .arg(componentName)
-                                      .arg(currentValue, 0, 'f', 1)
-                                      .arg(unit);
-            }
-
-            m_recorder->addRecord(record);
-        };
-
-        if (keyNumber >= 1 && keyNumber <= 8) {
-            maybeShowZeroSpeedHintForHomePageExternalKey(keyNumber, pressed);
-            if (m_stepModeEnabled) {
-                maybeShowUnconfiguredStepValueHintForExternalKey(keyNumber, pressed);
-            }
-            if (m_stepModeEnabled) {
-                const int axisIndex = (keyNumber - 1) / 2;   // 0~3
-                const bool isOddKey = (keyNumber % 2) == 1;  // 奇数键为反向
-                const int keyMappedTargetReg = 500 + axisIndex;
-
-                if (!pressed) {
-                    // 需求：步进模式由外部键按下触发，释放不再回写514。
-                    m_robotExternalKeyPressed[keyNumber] = false;
-                    return;
-                }
-
-                // 同一按键长按/抖动导致的重复按下信号直接忽略，避免重复写入风暴。
-                if (m_robotExternalKeyPressed.value(keyNumber, false)) {
-                    qCDebug(lcMainWindow) << "步进外部按键去重：按键○" << keyNumber << "重复按下已忽略";
-                    return;
-                }
-
-                // 步进模式下：仅当外部按键与当前选中目标轴匹配时触发。
-                if (selectedStepTargetRegister() != keyMappedTargetReg) {
-                    qCDebug(lcMainWindow) << "步进外部按键忽略：按键○" << keyNumber
-                                          << "与当前目标" << selectedStepTargetName() << "不匹配";
-                    return;
-                }
-
-                if (!m_stepValueEdit) {
-                    qCDebug(lcMainWindow) << "步进外部按键忽略：未找到lineEdit_StepValue";
-                    return;
-                }
-
-                bool ok = false;
-                double stepValue = m_stepValueEdit->text().toDouble(&ok);
-                if (!ok) {
-                    qCDebug(lcMainWindow) << "步进外部按键忽略：步进值无效" << m_stepValueEdit->text();
-                    return;
-                }
-
-                // 奇数外部按键：先取相反数再写入。
-                if (isOddKey) {
-                    stepValue = -stepValue;
-                }
-
-                m_robotExternalKeyPressed[keyNumber] = true;
-                const quint64 seq = ++m_robotExternalWriteSeq;
-
-                const int targetCode = axisIndex + 1; // 轴1~4 -> 1~4
-                writeToMainDevice(500, targetCode);
-
-                auto stagedWrite514 = [this, seq]() {
-                    if (seq != m_robotExternalWriteSeq) {
-                        return;
-                    }
-                    writeToMainDevice(514, 1);
-                };
-
-                QTimer::singleShot(35, this, stagedWrite514);
-                QTimer::singleShot(90, this, stagedWrite514);
-                QTimer::singleShot(150, this, stagedWrite514);
-
-                qCDebug(lcMainWindow) << "page_Robot (步进) 按键○" << keyNumber
-                                      << "目标500=" << targetCode
-                                      << "步进值=" << stepValue
-                                      << "514=1";
-
-                const QString targetName = selectedStepTargetName();
-                double currentValue = 0.0;
-                if (keyMappedTargetReg == 500) currentValue = getSliderLabelValue("label_Value1");
-                else if (keyMappedTargetReg == 501) currentValue = getSliderLabelValue("label_Value2");
-                else if (keyMappedTargetReg == 502) currentValue = getSliderLabelValue("label_Value3");
-                else if (keyMappedTargetReg == 503) currentValue = getSliderLabelValue("label_Value4");
-
-                recordStepMoveAction(targetName, currentValue,
-                                     QString::number(stepValue, 'f', 3), true);
-                ui->statusBar->showMessage(
-                    QString("步进触发：按键○%1，目标%2，步进值%3")
-                        .arg(keyNumber)
-                        .arg(targetName)
-                        .arg(stepValue, 0, 'f', 3),
-                    2000);
-                return;
-            }
-
-            int value500 = 0;
-            int value514 = 0;
-            if (pressed) {
-                // 地址500逻辑：○1,○2->1; ○3,○4->2; ○5,○6->3; ○7,○8->4
-                value500 = (keyNumber + 1) / 2;
-
-                // 地址514逻辑：奇数按键写4，偶数按键写2
-                value514 = (keyNumber % 2 != 0) ? 4 : 2;
-
-                // 先写轴组(500)，再延时写方向(514)，提高PLC扫描窗口内命中率。
-                m_robotExternalKeyPressed[keyNumber] = true;
-                m_robotActiveKey = keyNumber;
-                const quint64 seq = ++m_robotExternalWriteSeq;
-
-                writeToMainDevice(500, value500);
-
-                auto stagedWrite514 = [this, keyNumber, value514, seq]() {
-                    if (seq != m_robotExternalWriteSeq) {
-                        return;
-                    }
-                    if (m_robotActiveKey != keyNumber) {
-                        return;
-                    }
-                    if (!m_robotExternalKeyPressed.value(keyNumber, false)) {
-                        return;
-                    }
-                    writeToMainDevice(514, value514);
-                };
-
-                QTimer::singleShot(25, this, stagedWrite514);
-                QTimer::singleShot(90, this, stagedWrite514);
-            } else {
-                // 松开时的逻辑：500寄存器不再写0，514寄存器写0
-                value500 = -1; // 用-1表示不操作
-                value514 = 0;
-                m_robotExternalKeyPressed[keyNumber] = false;
-                if (m_robotActiveKey == keyNumber) {
-                    m_robotActiveKey = -1;
-                }
-                ++m_robotExternalWriteSeq;
-                writeToMainDevice(514, 0);
-            }
-
-            qCDebug(lcMainWindow) << "page_Robot (Index 0, 点动/关节) 按键 ○" << keyNumber << " " << (pressed ? "按下" : "释放")
-                     << " -> 地址500写入:" << (pressed ? QString::number(value500) : "保持") 
-                     << ", 地址514写入:" << value514;
-
-            recordRobotExternalMotion(keyNumber, pressed);
-        }
-        return; // 机械臂页面不再执行后续逻辑
-    }
-
-    // 处理124地址的写入
-    if (keyNumber >= 1 && keyNumber <= 4) {
-        int value = getValueFor124Address(keyNumber, pressed);
-
-        if (value != 0 || !pressed) {  // 按下时写入特定值，释放时写入0
-            writeToMainDevice(124, value);
-            qCDebug(lcMainWindow) << "" << keyNumber << (pressed ? "按下" : "释放")
-                     << "，地址124写入:" << value;
-        }
-    }
-
-    // 新增：记录回转升降页面的操作
-    if (pageName == "回转升降") {
-        if (keyNumber == 1 || keyNumber == 2) {
-            recordVerticalSupportAction(keyNumber, pressed);
-        }
-    }
-
-    // 新增：记录伸缩臂页面的操作
-    if (pageName == "伸缩臂") {
-        if (keyNumber == 1 || keyNumber == 2) {
-            // 新增：处理伸缩臂的移动操作（缩短/伸长）
-            recordHorizontalSupportMoveAction(keyNumber, pressed);
-        } else if (keyNumber == 3 || keyNumber == 4) {
-            // 原有：处理伸缩臂的旋转操作
-            recordHorizontalSupportAction(keyNumber, pressed);
-        }
-    }
-
-    // 新增：记录EOAT控制页面的操作
-    if (pageName == "EOAT控制") {
-        // 获取当前角度（label_Value4）
-        double currentAngle = getSliderLabelValue("label_Value4");
-        // 获取旋转速度
-        double rotationSpeed = getSliderEditValue("TechSliderEdit_EOAT_RotationSpeed");
-
-        OperationRecord record;
-        record.timestamp = QDateTime::currentDateTime();
-        record.pageName = pageName;
-        record.controlName = QString("按键○%1").arg(keyNumber);
-        record.controlType = "MatrixKey";
-        record.operation = pressed ? "pressed" : "released";
-        record.oldValue = "";
-
-        if (keyNumber == 1) {  // ○1 柔顺组件负方向旋转
-            if (pressed) {
-                record.newValue = QString("柔顺组件当前角度为%1°，当前以%2°/s速度负方向旋转")
-                                      .arg(currentAngle, 0, 'f', 1)
-                                      .arg(rotationSpeed, 0, 'f', 1);
-            } else {
-                record.newValue = QString("柔顺组件当前角度为%1°，旋转完成")
-                                      .arg(currentAngle, 0, 'f', 1);
-            }
-        } else if (keyNumber == 2) {  // ○2 柔顺组件正方向旋转
-            if (pressed) {
-                record.newValue = QString("柔顺组件当前角度为%1°，当前以%2°/s速度正方向旋转")
-                                      .arg(currentAngle, 0, 'f', 1)
-                                      .arg(rotationSpeed, 0, 'f', 1);
-            } else {
-                record.newValue = QString("柔顺组件当前角度为%1°，旋转完成")
-                                      .arg(currentAngle, 0, 'f', 1);
-            }
-        }
-
-        if (keyNumber == 1 || keyNumber == 2) {
-            m_recorder->addRecord(record);
-            showNotification(record.newValue.toString());
-        }
-    }
-
 }
-// 新增：处理AGV页面的按键○1动作
+// 底盘页 ○1：前进
 void MainWindow::handleAGVKeyAction(int keyNumber, bool pressed)
 {
-    if (!ui || !ui->StackedWidget || ui->StackedWidget->currentIndex() != 0) {
+    if (!ui || !ui->StackedWidget || ui->StackedWidget->currentWidget() != ui->page_Agv) {
         return;
     }
 
-    if (keyNumber != 9) {
+    if (keyNumber != 1) {
         return;
-    }
-
-    if (pressed) {
-        if (!m_mainRegister150Valid && MainDeviceModbusApi::isReady(m_modbusManager)) {
-            MainDeviceModbusApi::readHoldingRegisters(m_modbusManager, 150, 1);
-        }
-        const QString interlockHint = robotInterlockHintMessage();
-        if (!interlockHint.isEmpty()) {
-            showRobotOperationHintDialog(interlockHint);
-            return;
-        }
     }
 
     if (m_stepModeEnabled) {
@@ -4120,9 +4017,9 @@ void MainWindow::handleAGVKeyAction(int keyNumber, bool pressed)
         }
 
         if (!m_stepValueEdit) {
-            qCDebug(lcMainWindow) << "首页○9(步进)：未找到 lineEdit_StepValue，仅写 bit4/bit5";
-            writeAGVRegisterBits(0, { qMakePair(4, true) }, QStringLiteral("○9步进按下(1)：寄存器0 bit4=1"));
-            writeAGVRegisterBits(0, { qMakePair(5, true) }, QStringLiteral("○9步进按下(3)：寄存器0 bit5=1"));
+            qCDebug(lcMainWindow) << "底盘○1(步进)：未找到 lineEdit_StepValue，仅写 bit4/bit5";
+            writeAGVRegisterBits(0, { qMakePair(4, true) }, QStringLiteral("○1步进按下(1)：寄存器0 bit4=1"));
+            writeAGVRegisterBits(0, { qMakePair(5, true) }, QStringLiteral("○1步进按下(3)：寄存器0 bit5=1"));
             appendAgvExternalKeyRecord(keyNumber, pressed);
             return;
         }
@@ -4130,33 +4027,23 @@ void MainWindow::handleAGVKeyAction(int keyNumber, bool pressed)
         bool ok = false;
         const double raw = m_stepValueEdit->text().trimmed().toDouble(&ok);
         if (!ok) {
-            qCDebug(lcMainWindow) << "首页○9(步进)：步进值无效" << m_stepValueEdit->text();
+            qCDebug(lcMainWindow) << "底盘○1(步进)：步进值无效" << m_stepValueEdit->text();
             return;
         }
         int stepInt = static_cast<int>(raw);
         stepInt = -stepInt;
 
-        writeAGVRegisterBits(0, { qMakePair(4, true) }, QStringLiteral("○9步进按下(1)：寄存器0 bit4=1"));
+        writeAGVRegisterBits(0, { qMakePair(4, true) }, QStringLiteral("○1步进按下(1)：寄存器0 bit4=1"));
         writeToAGVDevice(5, stepInt);
-        writeAGVRegisterBits(0, { qMakePair(5, true) }, QStringLiteral("○9步进按下(3)：寄存器0 bit5=1"));
-        appendAgvExternalKeyRecord(keyNumber, pressed);
-        return;
-    }
-
-    if (m_isJointMode) {
-        writeAGVRegisterBits(0,
-                             { qMakePair(3, pressed) },
-                             pressed ? QStringLiteral("○9点动按下：寄存器0 bit3=1")
-                                     : QStringLiteral("○9点动释放：寄存器0 bit3=0"));
+        writeAGVRegisterBits(0, { qMakePair(5, true) }, QStringLiteral("○1步进按下(3)：寄存器0 bit5=1"));
         appendAgvExternalKeyRecord(keyNumber, pressed);
         return;
     }
 
     writeAGVRegisterBits(0,
-                         {
-                             qMakePair(3, pressed),
-                         },
-                         pressed ? "○9按下(bit3=1)" : "○9释放(bit3=0)");
+                         { qMakePair(3, pressed) },
+                         pressed ? QStringLiteral("○1点动按下：寄存器0 bit3=1")
+                                 : QStringLiteral("○1点动释放：寄存器0 bit3=0"));
     appendAgvExternalKeyRecord(keyNumber, pressed);
 }
 
@@ -4357,7 +4244,7 @@ void MainWindow::onModbusConnected()
 
     const bool startupFloatReadingEnabled = isFeatureEnabled("modbus_main", "modbus_main.float_reading");
     if (startupFloatReadingEnabled) {
-        // 延后批量浮点轮询，优先保障开机模式位读取（AGV501/126）先完成，避免启动阶段请求拥塞。
+        // 延后批量浮点轮询，优先保障开机模式位读取（AGV502/126）先完成，避免启动阶段请求拥塞。
         QTimer::singleShot(2500, this, [this]() {
             if (MainDeviceModbusApi::isReady(m_modbusManager)) {
                 setupModbusFloatReading();
@@ -4367,11 +4254,11 @@ void MainWindow::onModbusConnected()
 
     auto requestStartupModes = [this]() {
         if (MainDeviceModbusApi::isReady(m_modbusManager)) {
-            // 运动模式（126）仍从主设备读取；点动/步进模式改由 AGV 501 同步。
+            // 运动模式（126）仍从主设备读取；点动/步进模式改由 AGV 502 同步。
             MainDeviceModbusApi::readHoldingRegisters(m_modbusManager, 126, 1);
         }
         if (m_agvModbusManager && m_agvModbusManager->isConnected()) {
-            m_agvModbusManager->readMultipleRegisters(501, 1);
+            m_agvModbusManager->readMultipleRegisters(502, 1);
         }
     };
 
@@ -4387,16 +4274,16 @@ void MainWindow::onModbusConnected()
         }
     });
 
-    // 持续重试直到 AGV501/126 都回包或20秒超时，避免开机窗口期漏读。
+    // 持续重试直到 AGV502/126 都回包或20秒超时，避免开机窗口期漏读。
     auto *modeStartupRetryTimer = new QTimer(this);
     modeStartupRetryTimer->setInterval(400);
     const qint64 startupBeginMs = QDateTime::currentMSecsSinceEpoch();
     connect(modeStartupRetryTimer, &QTimer::timeout, this, [this, modeStartupRetryTimer, startupBeginMs, requestStartupModes]() {
         requestStartupModes();
 
-        const bool has501 = !m_stepModeUnknown;
+        const bool has502 = !m_stepModeUnknown;
         const bool has126 = !m_moveModeUnknown;
-        if (has501 && has126) {
+        if (has502 && has126) {
             modeStartupRetryTimer->stop();
             modeStartupRetryTimer->deleteLater();
             return;
@@ -4412,7 +4299,7 @@ void MainWindow::onModbusConnected()
             timeoutRecord.controlName = "startup_mode_reader";
             timeoutRecord.controlType = "MainModbus";
             timeoutRecord.operation = "startup_mode_read_timeout";
-            timeoutRecord.oldValue = "等待读取AGV501/126";
+            timeoutRecord.oldValue = "等待读取AGV502/126";
             timeoutRecord.newValue = QString("20秒超时，步进=%1，运动=%2")
                                          .arg(ui && ui->TBtn_Stepmove ? ui->TBtn_Stepmove->text() : "未知")
                                          .arg(ui && ui->TBtn_MoveMode ? ui->TBtn_MoveMode->text() : "未知");
@@ -4974,11 +4861,11 @@ void MainWindow::syncStepModeUiByCurrentPage()
         return;
     }
 
-    if (!m_agvRegisterShadow.contains(501)) {
+    if (!m_agvRegisterShadow.contains(502)) {
         return;
     }
 
-    const quint16 stepModeValue = m_agvRegisterShadow.value(501);
+    const quint16 stepModeValue = m_agvRegisterShadow.value(502);
     QLabel *runModeLabel = ui->statusBar ? ui->statusBar->findChild<QLabel*>("statusBarRunModeLabel") : nullptr;
 
     if (stepModeValue == 2) {
@@ -5199,12 +5086,12 @@ void MainWindow::readMainControlSyncRegisters()
         return;
     }
 
-    // 控制同步组（默认 125~130）：运动模式、机器人速度同步位；点动/步进模式由 AGV 501 同步。
+    // 控制同步组（默认 125~130）：运动模式、机器人速度同步位；点动/步进模式由 AGV 502 同步。
     MainDeviceModbusApi::readHoldingRegisters(m_modbusManager,
                                               m_mainControlSyncStart,
                                               m_mainControlSyncCount);
 
-    // 六轴步进值 601 由 AGV（m_agvHost / 192.168.0.131）轮询提供；点动/步进模式由 AGV 501 同步。
+    // 六轴步进值 601 由 AGV（m_agvHost / 192.168.0.131）轮询提供；点动/步进模式由 AGV 502 同步。
 
     // 机器人总功率：192.168.1.13 的 134 寄存器
     MainDeviceModbusApi::readHoldingRegisters(m_modbusManager, 134, 1);
@@ -5507,8 +5394,8 @@ void MainWindow::setupAGVModbus()
                     refreshMainStatusSpeedFromAgvRegisters(address);
                 }
 
-                // 点动/步进模式：AGV 501（1=点动，2=步进）
-                if (address == 501) {
+                // 点动/步进模式：AGV 502（1=点动，2=步进/数字化）
+                if (address == 502) {
                     const bool allowUiStateSync = m_uiStateSyncEnabled;
                     if (allowUiStateSync) {
                         syncStepModeUiByCurrentPage();
@@ -5604,7 +5491,7 @@ void MainWindow::setupAGVModbus()
                     syncAGVParkingStateFromRegister51(value);
                 }
 
-                if (address == 130) {
+                if (address == 302) {
                     const bool positiveLimitReached = (((value >> 2) & 0x01) == 1);
                     const bool negativeLimitReached = (((value >> 3) & 0x01) == 1);
 
@@ -5819,10 +5706,10 @@ void MainWindow::onAGVModbusConnected()
             m_agvModbusManager->readMultipleRegisters(51, 1);
             m_agvModbusManager->readMultipleRegisters(153, 2);
             m_agvModbusManager->readMultipleRegisters(73, 12);
-            m_agvModbusManager->readMultipleRegisters(130, 1);
+            m_agvModbusManager->readMultipleRegisters(302, 1);
             m_agvModbusManager->readMultipleRegisters(20, 44);
             m_agvModbusManager->readMultipleRegisters(250, 44);
-            m_agvModbusManager->readMultipleRegisters(501, 1);
+            m_agvModbusManager->readMultipleRegisters(502, 1);
             m_agvModbusManager->readMultipleRegisters(600, 2);
             m_agvModbusManager->readMultipleRegisters(613, 3);
         });
@@ -7114,26 +7001,15 @@ void MainWindow::onAGVAngleChanged(double value)
 }
 
 
-// 新增：处理AGV页面的按键○2动作
+// 底盘页 ○2：后退
 void MainWindow::handleAGVKey2Action(int keyNumber, bool pressed)
 {
-    if (!ui || !ui->StackedWidget || ui->StackedWidget->currentIndex() != 0) {
+    if (!ui || !ui->StackedWidget || ui->StackedWidget->currentWidget() != ui->page_Agv) {
         return;
     }
 
-    if (keyNumber != 10) {
+    if (keyNumber != 2) {
         return;
-    }
-
-    if (pressed) {
-        if (!m_mainRegister150Valid && MainDeviceModbusApi::isReady(m_modbusManager)) {
-            MainDeviceModbusApi::readHoldingRegisters(m_modbusManager, 150, 1);
-        }
-        const QString interlockHint = robotInterlockHintMessage();
-        if (!interlockHint.isEmpty()) {
-            showRobotOperationHintDialog(interlockHint);
-            return;
-        }
     }
 
     if (m_stepModeEnabled) {
@@ -7142,9 +7018,9 @@ void MainWindow::handleAGVKey2Action(int keyNumber, bool pressed)
         }
 
         if (!m_stepValueEdit) {
-            qCDebug(lcMainWindow) << "首页○10(步进)：未找到 lineEdit_StepValue，仅写 bit4/bit5";
-            writeAGVRegisterBits(0, { qMakePair(4, true) }, QStringLiteral("○10步进按下(1)：寄存器0 bit4=1"));
-            writeAGVRegisterBits(0, { qMakePair(5, true) }, QStringLiteral("○10步进按下(3)：寄存器0 bit5=1"));
+            qCDebug(lcMainWindow) << "底盘○2(步进)：未找到 lineEdit_StepValue，仅写 bit4/bit5";
+            writeAGVRegisterBits(0, { qMakePair(4, true) }, QStringLiteral("○2步进按下(1)：寄存器0 bit4=1"));
+            writeAGVRegisterBits(0, { qMakePair(5, true) }, QStringLiteral("○2步进按下(3)：寄存器0 bit5=1"));
             appendAgvExternalKeyRecord(keyNumber, pressed);
             return;
         }
@@ -7152,32 +7028,22 @@ void MainWindow::handleAGVKey2Action(int keyNumber, bool pressed)
         bool ok = false;
         const double raw = m_stepValueEdit->text().trimmed().toDouble(&ok);
         if (!ok) {
-            qCDebug(lcMainWindow) << "首页○10(步进)：步进值无效" << m_stepValueEdit->text();
+            qCDebug(lcMainWindow) << "底盘○2(步进)：步进值无效" << m_stepValueEdit->text();
             return;
         }
         const int stepInt = static_cast<int>(raw);
 
-        writeAGVRegisterBits(0, { qMakePair(4, true) }, QStringLiteral("○10步进按下(1)：寄存器0 bit4=1"));
+        writeAGVRegisterBits(0, { qMakePair(4, true) }, QStringLiteral("○2步进按下(1)：寄存器0 bit4=1"));
         writeToAGVDevice(5, stepInt);
-        writeAGVRegisterBits(0, { qMakePair(5, true) }, QStringLiteral("○10步进按下(3)：寄存器0 bit5=1"));
-        appendAgvExternalKeyRecord(keyNumber, pressed);
-        return;
-    }
-
-    if (m_isJointMode) {
-        writeAGVRegisterBits(0,
-                             { qMakePair(2, pressed) },
-                             pressed ? QStringLiteral("○10点动按下：寄存器0 bit2=1")
-                                     : QStringLiteral("○10点动释放：寄存器0 bit2=0"));
+        writeAGVRegisterBits(0, { qMakePair(5, true) }, QStringLiteral("○2步进按下(3)：寄存器0 bit5=1"));
         appendAgvExternalKeyRecord(keyNumber, pressed);
         return;
     }
 
     writeAGVRegisterBits(0,
-                         {
-                             qMakePair(2, pressed),
-                         },
-                         pressed ? "○10按下(bit2=1)" : "○10释放(bit2=0)");
+                         { qMakePair(2, pressed) },
+                         pressed ? QStringLiteral("○2点动按下：寄存器0 bit2=1")
+                                 : QStringLiteral("○2点动释放：寄存器0 bit2=0"));
     appendAgvExternalKeyRecord(keyNumber, pressed);
 }
 
@@ -8365,8 +8231,8 @@ void MainWindow::onStepMoveButtonClicked()
         ui->TBtn_Stepmove->setText("步进模式");
         ui->TBtn_Stepmove->setToolTip("当前模式：步进模式");
 
-        writeToAGVDevice(501, 2, true);
-        qCDebug(lcMainWindow) << "切换到步进模式，AGV 地址501写入2";
+        writeToAGVDevice(502, 2, true);
+        qCDebug(lcMainWindow) << "切换到步进模式，AGV 地址502写入2";
 
         ui->statusBar->showMessage("已切换到步进模式", 2000);
 
@@ -8389,8 +8255,8 @@ void MainWindow::onStepMoveButtonClicked()
             runModeLabel->setStyleSheet("color: #00ccff; font-weight: bold; font-size: 11px;");
         }
 
-        writeToAGVDevice(501, 1, true);
-        qCDebug(lcMainWindow) << "切换到点动模式，AGV 地址501写入1";
+        writeToAGVDevice(502, 1, true);
+        qCDebug(lcMainWindow) << "切换到点动模式，AGV 地址502写入1";
 
         ui->statusBar->showMessage("已切换到点动模式", 2000);
     }
@@ -8513,6 +8379,21 @@ void MainWindow::onEnableButtonReleasedStepMode()
     }
 
     ui->statusBar->showMessage("步进模式：使能按钮释放", 2000);
+}
+
+int MainWindow::selectedStepTargetAgvAxis() const
+{
+    if (!m_stepTargetGroup || !m_stepTargetGroup->checkedButton()) {
+        return 1;
+    }
+
+    const QString name = m_stepTargetGroup->checkedButton()->objectName();
+    if (name == "btnStepTargetAxis1") return 1;
+    if (name == "btnStepTargetAxis2") return 2;
+    if (name == "btnStepTargetAxis3") return 3;
+    if (name == "btnStepTargetAxis4") return 4;
+    if (name == "btnStepTargetAgv") return -1;
+    return 1;
 }
 
 int MainWindow::selectedStepTargetRegister() const
@@ -10698,7 +10579,7 @@ QList<MainWindow::ControllableButtonInfo> MainWindow::controllableButtons() cons
 void MainWindow::sendRemoveWarningModbusWrites()
 {
     writeToMainDevice(290, 1);
-    writeToAGVDevice(290, 1, true);
+    // AGV 290 属于 Status11 位置反馈块(250~293)，消警仅写主控 290
 }
 
 QStringList MainWindow::agvChassisEstopSourcesFromRegister150(quint16 reg150) const
@@ -10742,17 +10623,22 @@ void MainWindow::maybeShowZeroSpeedHintForHomePageExternalKey(int keyNumber, boo
     if (!pressed) {
         return;
     }
-    if (!ui || !ui->StackedWidget || ui->StackedWidget->currentWidget() != ui->page_Robot) {
-        return;
-    }
     if (m_stepModeUnknown) {
         return;
     }
 
+    const ExternalKeyScene scene = activeExternalKeyScene();
     bool speedIsZero = false;
-    if (keyNumber >= 1 && keyNumber <= 8) {
+
+    if (scene == ExternalKeyScene::Fixture || scene == ExternalKeyScene::Tighten) {
+        if (keyNumber < 1 || keyNumber > 14) {
+            return;
+        }
         speedIsZero = (getSliderEditValue(QStringLiteral("TechSliderEdit_Robot_RobotSpeed")) <= 0.0);
-    } else if (keyNumber == 9 || keyNumber == 10) {
+    } else if (scene == ExternalKeyScene::Chassis) {
+        if (keyNumber != 1 && keyNumber != 2) {
+            return;
+        }
         const double agvSpeed = m_editAGV_MoveSpeed
                                       ? m_editAGV_MoveSpeed->value()
                                       : getSliderEditValue(QStringLiteral("SEdit_AGV_MoveSpeed"));
@@ -10765,12 +10651,10 @@ void MainWindow::maybeShowZeroSpeedHintForHomePageExternalKey(int keyNumber, boo
         return;
     }
 
-    if (keyNumber >= 1 && keyNumber <= 8) {
-        showZeroSpeedOperationHintDialog(kRobotZeroSpeedHintText,
-                                         kRobotZeroSpeedHistoryText);
+    if (scene == ExternalKeyScene::Chassis) {
+        showZeroSpeedOperationHintDialog(kAgvZeroSpeedHintText, kAgvZeroSpeedHistoryText);
     } else {
-        showZeroSpeedOperationHintDialog(kAgvZeroSpeedHintText,
-                                         kAgvZeroSpeedHistoryText);
+        showZeroSpeedOperationHintDialog(kRobotZeroSpeedHintText, kRobotZeroSpeedHistoryText);
     }
 }
 
@@ -10806,31 +10690,36 @@ void MainWindow::maybeShowUnconfiguredStepValueHintForExternalKey(int keyNumber,
     if (m_stepModeUnknown || !m_stepModeEnabled) {
         return;
     }
-    if (!ui || !ui->StackedWidget) {
-        return;
-    }
 
-    const QWidget *currentPageWidget = ui->StackedWidget->currentWidget();
-    if (!currentPageWidget) {
-        return;
-    }
-
+    const ExternalKeyScene scene = activeExternalKeyScene();
     const QLineEdit *stepEdit = nullptr;
-    const QString pageObjectName = currentPageWidget->objectName();
-    if (pageObjectName == QStringLiteral("page_Robot")) {
-        if (!ui->StackedWidget || ui->StackedWidget->currentWidget() != ui->page_Robot) {
-            return;
-        }
-        if (keyNumber < 1 || keyNumber > 10) {
+
+    switch (scene) {
+    case ExternalKeyScene::Fixture:
+        if (keyNumber < 1 || keyNumber > 14) {
             return;
         }
         stepEdit = m_stepValueEdit;
-    } else if (pageObjectName == QStringLiteral("page_SixAxies")) {
+        break;
+    case ExternalKeyScene::Tighten:
+        if (keyNumber < 1 || keyNumber > 8) {
+            return;
+        }
+        stepEdit = m_stepValueEdit;
+        break;
+    case ExternalKeyScene::Chassis:
+        if (keyNumber != 1 && keyNumber != 2) {
+            return;
+        }
+        stepEdit = m_stepValueEdit;
+        break;
+    case ExternalKeyScene::SixAxis:
         if (keyNumber < 1 || keyNumber > 12) {
             return;
         }
         stepEdit = findChild<QLineEdit*>(QStringLiteral("lineEdit_SixAxies_StepValue"));
-    } else {
+        break;
+    default:
         return;
     }
 
@@ -10871,29 +10760,30 @@ bool MainWindow::maybeShowUnselectedStepModeHintForExternalKey(int keyNumber, bo
     if (!pressed || !m_stepModeUnknown) {
         return false;
     }
-    if (!ui || !ui->StackedWidget) {
-        return false;
-    }
 
-    const QWidget *currentPageWidget = ui->StackedWidget->currentWidget();
-    if (!currentPageWidget) {
-        return false;
-    }
-
-    const QString pageObjectName = currentPageWidget->objectName();
-    if (pageObjectName == QStringLiteral("page_Robot")) {
-        if (keyNumber < 1 || keyNumber > 10) {
-            return false;
-        }
-    } else if (pageObjectName == QStringLiteral("page_SixAxies")) {
+    const ExternalKeyScene scene = activeExternalKeyScene();
+    switch (scene) {
+    case ExternalKeyScene::Fixture:
         if (keyNumber < 1 || keyNumber > 14) {
             return false;
         }
-    } else if (ui->StackedWidget->currentIndex() == 4) {
-        if (keyNumber != 13 && keyNumber != 14) {
+        break;
+    case ExternalKeyScene::Tighten:
+        if (keyNumber < 1 || keyNumber > 8) {
             return false;
         }
-    } else {
+        break;
+    case ExternalKeyScene::Chassis:
+        if (keyNumber != 1 && keyNumber != 2) {
+            return false;
+        }
+        break;
+    case ExternalKeyScene::SixAxis:
+        if (keyNumber < 1 || keyNumber > 14) {
+            return false;
+        }
+        break;
+    default:
         return false;
     }
 
@@ -10942,47 +10832,11 @@ void MainWindow::applyDefaultJogStepModeFromExternalKey()
         runModeLabel->setStyleSheet(QStringLiteral("color: #00ccff; font-weight: bold; font-size: 11px;"));
     }
 
-    writeToAGVDevice(501, 1, true);
-    qCDebug(lcMainWindow) << "外部按键自动选择：切换到点动模式，AGV 地址501写入1";
+    writeToAGVDevice(502, 1, true);
+    qCDebug(lcMainWindow) << "外部按键自动选择：切换到点动模式，AGV 地址502写入1";
 
     updateFunctionSwitchVisuals();
     updateStepTargetButtonsState();
-}
-
-bool MainWindow::maybeShowUnselectedMoveModeHintForExternalKey(int keyNumber, bool pressed)
-{
-    if (!pressed || !m_moveModeUnknown) {
-        return false;
-    }
-    if (!ui || !ui->StackedWidget) {
-        return false;
-    }
-
-    const QWidget *currentPageWidget = ui->StackedWidget->currentWidget();
-    if (!currentPageWidget) {
-        return false;
-    }
-
-    const QString pageObjectName = currentPageWidget->objectName();
-    if (pageObjectName == QStringLiteral("page_Robot")) {
-        if (keyNumber < 1 || keyNumber > 10) {
-            return false;
-        }
-    } else if (pageObjectName == QStringLiteral("page_SixAxies")) {
-        if (keyNumber < 1 || keyNumber > 14) {
-            return false;
-        }
-    } else if (ui->StackedWidget->currentIndex() == 4) {
-        if (keyNumber != 13 && keyNumber != 14) {
-            return false;
-        }
-    } else {
-        return false;
-    }
-
-    applyDefaultJointMoveModeFromExternalKey();
-    showUnselectedMoveModeHintDialog();
-    return true;
 }
 
 void MainWindow::showUnselectedMoveModeHintDialog()
@@ -11005,29 +10859,6 @@ void MainWindow::showUnselectedMoveModeHintDialog()
 void MainWindow::hideUnselectedMoveModeHintDialog()
 {
     dismissToastByMessage(kUnselectedMoveModeHintText);
-}
-
-void MainWindow::applyDefaultJointMoveModeFromExternalKey()
-{
-    m_moveModeUnknown = false;
-    m_isJointMode = true;
-
-    writeToMainDevice(525, 2);
-
-    if (ui && ui->TBtn_MoveMode) {
-        ui->TBtn_MoveMode->setText(QStringLiteral("关节模式"));
-    }
-
-    QLabel *moveModeLabel = ui && ui->statusBar
-                                ? ui->statusBar->findChild<QLabel*>(QStringLiteral("statusBarMoveModeLabel"))
-                                : nullptr;
-    if (moveModeLabel) {
-        moveModeLabel->setText(QStringLiteral("关节模式"));
-        moveModeLabel->setStyleSheet(QStringLiteral("color: #55ff55; font-weight: bold; font-size: 11px;"));
-    }
-
-    updateFunctionSwitchVisuals();
-    updateStepTargetButtonsState();
 }
 
 void MainWindow::showWirelessModeWarningDialog()

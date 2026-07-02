@@ -7546,12 +7546,12 @@ void MainWindow::onSendAllRecords()
     }
 
     if (!m_tcpTransmissionEnabled) {
-        QMessageBox::warning(this, "警告", "请先启用TCP传输");
+        showToast(QStringLiteral("请先启用TCP传输"), ToastKind::Warning);
         return;
     }
 
     if (!m_recorder->isTcpConnected()) {
-        QMessageBox::warning(this, "警告", "TCP连接未建立，无法发送记录");
+        showToast(QStringLiteral("TCP连接未建立，无法发送记录"), ToastKind::Warning);
         return;
     }
 
@@ -9328,11 +9328,10 @@ void MainWindow::handleAGVRegister51Alerts(quint16 value)
             m_recorder->addRecord(record);
         }
         if (batteryLow) {
-            if (!m_agvBatteryLowAcked) {
-                showAgvBatteryLowDialog();
-            }
+            showAgvBatteryLowDialog();
         } else {
             m_agvBatteryLowAcked = false;
+            m_lastBatteryLowToastMs = 0;
             hideAgvBatteryLowDialog();
         }
     }
@@ -9446,81 +9445,50 @@ void MainWindow::hideAgvDriveFaultAlarm()
 
 void MainWindow::showAgvBatteryLowDialog()
 {
-    if (!m_agvBatteryLowDialog) {
-        m_agvBatteryLowDialog = new QDialog(this);
-        m_agvBatteryLowDialog->setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
-        m_agvBatteryLowDialog->setModal(false);
-        m_agvBatteryLowDialog->setObjectName("agvBatteryLowDialog");
-
-        QVBoxLayout *layout = new QVBoxLayout(m_agvBatteryLowDialog);
-        layout->setContentsMargins(20, 15, 20, 15);
-        layout->setSpacing(10);
-
-        QLabel *msgLabel = new QLabel("电池电量低，请充电", m_agvBatteryLowDialog);
-        msgLabel->setAlignment(Qt::AlignCenter);
-        msgLabel->setWordWrap(true);
-        layout->addWidget(msgLabel);
-
-        QPushButton *confirmBtn = new QPushButton("确认", m_agvBatteryLowDialog);
-        layout->addWidget(confirmBtn, 0, Qt::AlignCenter);
-        connect(confirmBtn, &QPushButton::clicked, this, [this]() {
-            if (m_recorder) {
-                OperationRecord record;
-                record.timestamp = QDateTime::currentDateTime();
-                record.pageName = "提示系统";
-                record.controlName = "低电量提示";
-                record.controlType = "提示窗口";
-                record.operation = "用户确认";
-                record.oldValue = "电池电量低，请充电";
-                record.newValue = "用户点击确认，窗口隐藏";
-                m_recorder->addRecord(record);
-            }
-            m_agvBatteryLowAcked = true;
-            hideAgvBatteryLowDialog();
-        });
-
-        m_agvBatteryLowDialog->setFixedSize(360, 150);
-        m_agvBatteryLowDialog->setStyleSheet(
-            "#agvBatteryLowDialog {"
-            "  background-color: rgba(50, 35, 0, 235);"
-            "  border: 3px solid #ffb000;"
-            "  border-radius: 10px;"
-            "}"
-            "QLabel {"
-            "  color: #ffcc33;"
-            "  font-size: 20px;"
-            "  font-weight: bold;"
-            "  background-color: transparent;"
-            "}"
-            "QPushButton {"
-            "  background-color: #ffb000;"
-            "  color: #1f1f1f;"
-            "  border: 2px solid #ffd166;"
-            "  border-radius: 6px;"
-            "  padding: 8px 16px;"
-            "  font-size: 14px;"
-            "  font-weight: bold;"
-            "  min-width: 90px;"
-            "}"
-            "QPushButton:hover {"
-            "  background-color: #ffd166;"
-            "}");
+    constexpr qint64 kBatteryLowToastIntervalMs = 30000;
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (m_lastBatteryLowToastMs > 0 && (nowMs - m_lastBatteryLowToastMs) < kBatteryLowToastIntervalMs) {
+        return;
     }
 
-    m_agvBatteryLowDialog->show();
-    m_agvBatteryLowDialog->raise();
-    m_agvBatteryLowDialog->activateWindow();
+    m_lastBatteryLowToastMs = nowMs;
+    showToast(QStringLiteral("电池电量低，请充电"), ToastKind::Warning, 5000);
 }
 
 void MainWindow::hideAgvBatteryLowDialog()
 {
-    if (m_agvBatteryLowDialog && m_agvBatteryLowDialog->isVisible()) {
-        m_agvBatteryLowDialog->hide();
-    }
+    dismissToastByMessage(QStringLiteral("电池电量低，请充电"));
 }
+
+namespace {
+void positionFloatingPopupTopRight(QWidget *widget, int topOffsetPx)
+{
+    if (!widget) {
+        return;
+    }
+    QScreen *screen = QGuiApplication::primaryScreen();
+    if (!screen) {
+        return;
+    }
+    const QRect area = screen->availableGeometry();
+    const int x = area.right() - widget->width() - 40;
+    int y = area.top() + topOffsetPx;
+    y = qBound(area.top() + 20, y, area.bottom() - widget->height() - 20);
+    widget->move(x, y);
+}
+} // namespace
 
 void MainWindow::showRobotOperationHintDialog(const QString &message)
 {
+    static const QString kHeightInterlockText =
+        QStringLiteral("高度互锁，请降低高度后操作");
+    static const QString kLengthInterlockText =
+        QStringLiteral("长度互锁，请缩小长度后操作");
+    if (message == kHeightInterlockText || message == kLengthInterlockText) {
+        showRobotInterlockModalDialog(message);
+        return;
+    }
+
     if (m_recorder) {
         OperationRecord record;
         record.timestamp = QDateTime::currentDateTime();
@@ -9533,85 +9501,90 @@ void MainWindow::showRobotOperationHintDialog(const QString &message)
         m_recorder->addRecord(record);
     }
 
-    if (!m_robotOperationHintDialog) {
-        m_robotOperationHintDialog = new QDialog(this);
-        m_robotOperationHintDialog->setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
-        m_robotOperationHintDialog->setModal(false);
-        m_robotOperationHintDialog->setObjectName("robotOperationHintDialog");
+    showToast(message, ToastKind::Warning);
+}
 
-        QVBoxLayout *layout = new QVBoxLayout(m_robotOperationHintDialog);
+void MainWindow::hideRobotOperationHintDialog()
+{
+    if (m_robotInterlockDialog && m_robotInterlockDialog->isVisible()) {
+        m_robotInterlockDialog->done(QDialog::Rejected);
+    }
+    dismissToastByMessage(QStringLiteral("高度互锁，请降低高度后操作"));
+    dismissToastByMessage(QStringLiteral("长度互锁，请缩小长度后操作"));
+}
+
+void MainWindow::showRobotInterlockModalDialog(const QString &message)
+{
+    if (!userPopupsAllowed()) {
+        return;
+    }
+    if (!m_robotInterlockDialog) {
+        m_robotInterlockDialog = new QDialog(this);
+        m_robotInterlockDialog->setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+        m_robotInterlockDialog->setModal(true);
+        m_robotInterlockDialog->setObjectName(QStringLiteral("robotInterlockDialog"));
+
+        auto *layout = new QVBoxLayout(m_robotInterlockDialog);
         layout->setContentsMargins(20, 15, 20, 15);
         layout->setSpacing(10);
 
-        QLabel *msgLabel = new QLabel(m_robotOperationHintDialog);
-        msgLabel->setObjectName("robotOperationHintLabel");
-        msgLabel->setAlignment(Qt::AlignCenter);
-        msgLabel->setWordWrap(true);
-        layout->addWidget(msgLabel);
+        m_robotInterlockLabel = new QLabel(m_robotInterlockDialog);
+        m_robotInterlockLabel->setObjectName(QStringLiteral("robotInterlockLabel"));
+        m_robotInterlockLabel->setAlignment(Qt::AlignCenter);
+        m_robotInterlockLabel->setWordWrap(true);
+        layout->addWidget(m_robotInterlockLabel);
 
-        QPushButton *confirmBtn = new QPushButton("确定", m_robotOperationHintDialog);
-        layout->addWidget(confirmBtn, 0, Qt::AlignCenter);
-        connect(confirmBtn, &QPushButton::clicked, this, [this]() {
-            if (m_recorder) {
-                OperationRecord record;
-                record.timestamp = QDateTime::currentDateTime();
-                record.pageName = "提示系统";
-                record.controlName = "外部按键操作提示";
-                record.controlType = "提示窗口";
-                record.operation = "用户确认";
-                record.oldValue = "";
-                record.newValue = "用户点击确定，提示窗口隐藏";
-                m_recorder->addRecord(record);
-            }
-            hideRobotOperationHintDialog();
-        });
+        auto *confirmBtn = new QPushButton(QStringLiteral("确认"), m_robotInterlockDialog);
+        layout->addWidget(confirmBtn);
+        connect(confirmBtn, &QPushButton::clicked, m_robotInterlockDialog, &QDialog::accept);
 
-        m_robotOperationHintDialog->setFixedSize(380, 150);
-        m_robotOperationHintDialog->setStyleSheet(
-            "#robotOperationHintDialog {"
-            "  background-color: rgba(20, 30, 50, 235);"
-            "  border: 3px solid #4da3ff;"
+        m_robotInterlockDialog->setFixedSize(480, 160);
+        m_robotInterlockDialog->setStyleSheet(
+            "#robotInterlockDialog {"
+            "  background-color: rgba(30, 0, 0, 230);"
+            "  border: 3px solid #FFFF00;"
             "  border-radius: 10px;"
             "}"
-            "#robotOperationHintLabel {"
-            "  color: #8ec5ff;"
+            "#robotInterlockLabel {"
+            "  color: #FFFF00;"
             "  font-size: 20px;"
             "  font-weight: bold;"
             "  background-color: transparent;"
             "}"
             "QPushButton {"
-            "  background-color: #4da3ff;"
-            "  color: #102030;"
-            "  border: 2px solid #8ec5ff;"
+            "  background-color: #FFFF00;"
+            "  color: #202020;"
+            "  border: 2px solid #FFD65A;"
             "  border-radius: 6px;"
             "  padding: 8px 16px;"
             "  font-size: 14px;"
             "  font-weight: bold;"
-            "  min-width: 90px;"
+            "  min-width: 100px;"
             "}"
             "QPushButton:hover {"
-            "  background-color: #8ec5ff;"
+            "  background-color: #FFD65A;"
+            "  border-color: #FFFF00;"
             "}");
     }
 
-    if (QLabel *msgLabel = m_robotOperationHintDialog->findChild<QLabel*>("robotOperationHintLabel")) {
-        msgLabel->setText(message);
+    if (m_robotInterlockLabel) {
+        m_robotInterlockLabel->setText(message);
     }
 
-    m_robotOperationHintDialog->show();
-    m_robotOperationHintDialog->raise();
-    m_robotOperationHintDialog->activateWindow();
-}
-
-void MainWindow::hideRobotOperationHintDialog()
-{
-    if (m_robotOperationHintDialog && m_robotOperationHintDialog->isVisible()) {
-        m_robotOperationHintDialog->hide();
-    }
+    positionFloatingPopupTopRight(m_robotInterlockDialog, 660);
+    m_robotInterlockDialog->exec();
 }
 
 void MainWindow::showRobotLimitReachedDialog(const QString &message)
 {
+    if (message == QStringLiteral("正限位到达")) {
+        m_robotLimitDialogTrigger = RobotLimitDialogTrigger::Positive;
+    } else if (message == QStringLiteral("负限位到达")) {
+        m_robotLimitDialogTrigger = RobotLimitDialogTrigger::Negative;
+    } else {
+        m_robotLimitDialogTrigger = RobotLimitDialogTrigger::None;
+    }
+
     if (m_recorder) {
         OperationRecord record;
         record.timestamp = QDateTime::currentDateTime();
@@ -9624,81 +9597,23 @@ void MainWindow::showRobotLimitReachedDialog(const QString &message)
         m_recorder->addRecord(record);
     }
 
-    if (!m_robotLimitReachedDialog) {
-        m_robotLimitReachedDialog = new QDialog(this);
-        m_robotLimitReachedDialog->setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
-        m_robotLimitReachedDialog->setModal(false);
-        m_robotLimitReachedDialog->setObjectName("robotLimitReachedDialog");
-
-        QVBoxLayout *layout = new QVBoxLayout(m_robotLimitReachedDialog);
-        layout->setContentsMargins(20, 15, 20, 15);
-        layout->setSpacing(10);
-
-        m_robotLimitReachedLabel = new QLabel(m_robotLimitReachedDialog);
-        m_robotLimitReachedLabel->setObjectName("robotLimitReachedLabel");
-        m_robotLimitReachedLabel->setAlignment(Qt::AlignCenter);
-        m_robotLimitReachedLabel->setWordWrap(true);
-        layout->addWidget(m_robotLimitReachedLabel);
-
-        QPushButton *confirmBtn = new QPushButton("确认", m_robotLimitReachedDialog);
-        layout->addWidget(confirmBtn, 0, Qt::AlignCenter);
-        connect(confirmBtn, &QPushButton::clicked, this, [this]() {
-            if (m_recorder) {
-                OperationRecord record;
-                record.timestamp = QDateTime::currentDateTime();
-                record.pageName = "提示系统";
-                record.controlName = "主控限位提示";
-                record.controlType = "提示窗口";
-                record.operation = "用户确认";
-                record.oldValue = "";
-                record.newValue = "用户点击确认，限位提示窗口隐藏";
-                m_recorder->addRecord(record);
-            }
-            hideRobotLimitReachedDialog();
-        });
-
-        m_robotLimitReachedDialog->setFixedSize(360, 150);
-        m_robotLimitReachedDialog->setStyleSheet(
-            "#robotLimitReachedDialog {"
-            "  background-color: rgba(45, 24, 0, 235);"
-            "  border: 3px solid #ffaa00;"
-            "  border-radius: 10px;"
-            "}"
-            "#robotLimitReachedLabel {"
-            "  color: #ffd166;"
-            "  font-size: 22px;"
-            "  font-weight: bold;"
-            "  background-color: transparent;"
-            "}"
-            "QPushButton {"
-            "  background-color: #ffaa00;"
-            "  color: #2b1800;"
-            "  border: 2px solid #ffd166;"
-            "  border-radius: 6px;"
-            "  padding: 8px 16px;"
-            "  font-size: 14px;"
-            "  font-weight: bold;"
-            "  min-width: 90px;"
-            "}"
-            "QPushButton:hover {"
-            "  background-color: #ffd166;"
-            "}");
+    const int toastCountBefore = m_toasts.size();
+    showToast(message, ToastKind::Warning, 5000, [this]() {
+        m_robotLimitToastWidget = nullptr;
+        m_robotLimitDialogTrigger = RobotLimitDialogTrigger::None;
+    });
+    if (m_toasts.size() > toastCountBefore) {
+        m_robotLimitToastWidget = m_toasts.last().widget;
     }
-
-    if (m_robotLimitReachedLabel) {
-        m_robotLimitReachedLabel->setText(message);
-    }
-
-    m_robotLimitReachedDialog->show();
-    m_robotLimitReachedDialog->raise();
-    m_robotLimitReachedDialog->activateWindow();
 }
 
 void MainWindow::hideRobotLimitReachedDialog()
 {
-    if (m_robotLimitReachedDialog && m_robotLimitReachedDialog->isVisible()) {
-        m_robotLimitReachedDialog->hide();
+    if (m_robotLimitToastWidget) {
+        dismissToast(m_robotLimitToastWidget);
+        m_robotLimitToastWidget = nullptr;
     }
+    m_robotLimitDialogTrigger = RobotLimitDialogTrigger::None;
 }
 
 void MainWindow::showRobotWeightOverloadDialog()
@@ -10009,6 +9924,8 @@ void MainWindow::dismissOperationHintToasts()
     dismissToastByMessage(QStringLiteral("未选择步进或者点动模式，将自动选择点动模式"));
     dismissToastByMessage(QStringLiteral("未选择坐标或者关节模式，将自动选择关节模式"));
     dismissToastByMessage(kWirelessModeWarningText);
+    dismissToastByMessage(QStringLiteral("高度互锁，请降低高度后操作"));
+    dismissToastByMessage(QStringLiteral("长度互锁，请缩小长度后操作"));
 }
 
 void MainWindow::ensureToastHost()
@@ -10900,6 +10817,7 @@ void MainWindow::hideNonEmergencyPopups()
     hideAgvStationOfflineAlarm();
     hideAgvDriveFaultAlarm();
     hideAgvBatteryLowDialog();
+    hideRobotOperationHintDialog();
     dismissOperationHintToasts();
     hideWirelessModeWarningDialog();
     hideRobotLimitReachedDialog();

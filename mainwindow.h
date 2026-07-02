@@ -225,6 +225,8 @@ public:
     void showRobotOperationHintDialog(const QString &message);
     /** @brief 隐藏首页操作提示窗 */
     void hideRobotOperationHintDialog();
+    /** @brief 高度/长度互锁模态提示窗 */
+    void showRobotInterlockModalDialog(const QString &message);
     /** @brief 显示重量超载提示窗（150.bit3=1） */
     void showRobotWeightOverloadDialog();
     /** @brief 隐藏重量超载提示窗（150.bit3=0） */
@@ -633,12 +635,14 @@ private:
     QLabel *m_agvStationOfflineAlarmLabel = nullptr;
     QWidget *m_agvDriveFaultAlarmWidget = nullptr;
     QLabel *m_agvDriveFaultAlarmLabel = nullptr;
-    QDialog *m_agvBatteryLowDialog = nullptr;
-    QDialog *m_robotOperationHintDialog = nullptr;
+    qint64 m_lastBatteryLowToastMs = 0;
+    QDialog *m_robotInterlockDialog = nullptr;
+    QLabel *m_robotInterlockLabel = nullptr;
     QWidget *m_robotWeightOverloadWidget = nullptr;
     QLabel *m_robotWeightOverloadLabel = nullptr;
-    QDialog *m_robotLimitReachedDialog = nullptr;
-    QLabel *m_robotLimitReachedLabel = nullptr;
+    QWidget *m_robotLimitToastWidget = nullptr;
+    enum class RobotLimitDialogTrigger : quint8 { None, Positive, Negative };
+    RobotLimitDialogTrigger m_robotLimitDialogTrigger = RobotLimitDialogTrigger::None;
 
     // ----- Modbus & 通信 (Main) -----
     ModbusThreadManager *m_modbusManager;

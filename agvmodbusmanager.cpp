@@ -521,7 +521,11 @@ void AGVModbusManager::readMultipleRegisters(int startAddress, int count)
                                  values.data(),
                                  values.size());
     if (readCount <= 0) {
+        const QString reason = QStringLiteral("AGV动态库读取失败 address=%1 count=%2")
+                                   .arg(startAddress)
+                                   .arg(count);
         qWarning() << "AGV动态库读失败 地址:" << startAddress << "数量:" << count;
+        handleCommunicationFailure(reason);
         return;
     }
 
@@ -884,7 +888,9 @@ bool AGVModbusManager::writeSingleRegister(int address, quint16 value)
     const bool ok = m_backendWriteSingle(m_dynamicBackendHandle, address, value) != 0;
     emit writeCompleted(address, value, ok);
     if (!ok) {
+        const QString reason = QStringLiteral("AGV动态库写入失败 address=%1").arg(address);
         qWarning() << "AGV动态库写失败 地址:" << address << "值:" << value;
+        handleCommunicationFailure(reason);
     }
     return ok;
 }

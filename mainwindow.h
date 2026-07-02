@@ -273,6 +273,8 @@ public:
     
     /** @brief 初始化 AGV Modbus 子系统 */
     void setupAGVModbus();
+    /** @brief 自检跳过后恢复 AGV 后台重连 */
+    void ensureAgvModbusBackgroundReconnect();
     /** @brief 初始化 AGV 相关 UI */
     void setupAGVUI();
     /** @brief 向 AGV 写寄存器 */

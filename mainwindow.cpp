@@ -5561,6 +5561,30 @@ void MainWindow::setupAGVModbus()
     qCDebug(lcMainWindow) << "updateProgressBar信号连接状态:" << (connected1 ? "成功" : "失败");
 }
 
+void MainWindow::ensureAgvModbusBackgroundReconnect()
+{
+    if (!isBigFeatureEnabled("modbus_agv") || !m_agvModbusManager) {
+        return;
+    }
+
+    m_agvModbusManager->setPollInterval(m_agvPollIntervalMs);
+    m_agvModbusManager->setAutoReconnect(true, m_agvReconnectIntervalMs);
+
+    QString agvHost = m_agvHost;
+    quint16 agvPort = m_agvPort;
+
+    if (isFeatureEnabled("tcp_transmission", "tcp.local_simulator")) {
+        agvHost = QStringLiteral("127.0.0.1");
+        agvPort = 5021;
+    } else if (isFeatureEnabled("tcp_transmission", "tcp.remote_simulator")) {
+        agvHost = m_remoteSimulatorHost;
+        agvPort = 5021;
+    }
+
+    qCDebug(lcMainWindow) << "恢复 AGV 后台重连，目标:" << agvHost << ":" << agvPort;
+    m_agvModbusManager->connectToDevice(agvHost, agvPort);
+}
+
 
 
 

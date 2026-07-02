@@ -267,6 +267,9 @@ void ModbusTCPClient::disconnectFromServer()
 
 bool ModbusTCPClient::isConnected() const
 {
+    if (!m_connectedState) {
+        return false;
+    }
     if (m_backendIsConnected && m_dynamicBackendHandle) {
         return m_backendIsConnected(m_dynamicBackendHandle) != 0;
     }
@@ -387,7 +390,11 @@ bool ModbusTCPClient::readRegisters(int startAddress, int count, quint8 function
                                  values.data(),
                                  values.size());
     if (readCount <= 0) {
+        const QString reason = QStringLiteral("动态库读取失败 address=%1 count=%2")
+                                   .arg(startAddress)
+                                   .arg(count);
         qWarning() << "[Modbus动态库读失败] 地址:" << startAddress << "数量:" << count;
+        handleCommunicationFailure(reason);
         return false;
     }
 
@@ -411,7 +418,9 @@ bool ModbusTCPClient::writeSingleRegister(int address, quint16 value)
     }
     const bool ok = m_backendWriteSingle(m_dynamicBackendHandle, address, value) != 0;
     if (!ok) {
+        const QString reason = QStringLiteral("动态库写入失败 address=%1").arg(address);
         qWarning() << "[Modbus动态库写失败] 地址:" << address << "值:" << value;
+        handleCommunicationFailure(reason);
     }
     return ok;
 }
@@ -423,10 +432,17 @@ bool ModbusTCPClient::writeMultipleRegisters(int startAddress, const QVector<qui
     }
 
     if (m_backendWriteMultiple && m_dynamicBackendHandle) {
-        return m_backendWriteMultiple(m_dynamicBackendHandle,
-                                      startAddress,
-                                      values.constData(),
-                                      values.size()) != 0;
+        const bool ok = m_backendWriteMultiple(m_dynamicBackendHandle,
+                                               startAddress,
+                                               values.constData(),
+                                               values.size()) != 0;
+        if (!ok) {
+            const QString reason = QStringLiteral("动态库批量写入失败 start=%1 count=%2")
+                                       .arg(startAddress)
+                                       .arg(values.size());
+            handleCommunicationFailure(reason);
+        }
+        return ok;
     }
     for (int i = 0; i < values.size(); ++i) {
         if (!writeSingleRegister(startAddress + i, values.at(i))) {

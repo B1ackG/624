@@ -191,7 +191,6 @@ int showConnectionWarningDialog(const QString& details, bool allowSkip = true)
 }
 
 bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
-    Q_UNUSED(mainWindow);
     FeatureSwitchManager *featureSwitch = FeatureSwitchManager::instance();
     if (!featureSwitch->isBigFeatureEnabled("startup_checks")) {
         splash->showMessage("系统自检功能已关闭，跳过自检流程",
@@ -335,6 +334,19 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
                         check.message = "警告：主控制器未连接（用户选择继续）";
                         check.status = CHECK_WARNING;
                         splash->show();
+
+                        if (!isBlockedMainDeviceHost(mainCheckIp)) {
+                            QSettings pollingSettings("config.ini", QSettings::IniFormat);
+                            pollingSettings.beginGroup("Polling");
+                            const int mainPollMs = pollingSettings.value("main_modbus_poll_ms", 500).toInt();
+                            const int mainReconnectMs = pollingSettings.value("main_reconnect_ms", 5000).toInt();
+                            pollingSettings.endGroup();
+
+                            ModbusThreadManager *modbusManager = ModbusThreadManager::instance();
+                            modbusManager->setPollInterval(mainPollMs);
+                            modbusManager->setAutoReconnect(true, mainReconnectMs);
+                            modbusManager->connectToDevice(mainCheckIp, static_cast<quint16>(mainCheckPort));
+                        }
                     } else {
                         allPassed = false;
                         check.message = "错误：主控制器连接失败";
@@ -382,6 +394,10 @@ bool performSystemChecks(QSplashScreen* splash, MainWindow* mainWindow) {
                         check.status = CHECK_WARNING;
                         // warning noted
                         splash->show();  // 重新显示启动画面
+
+                        if (mainWindow) {
+                            mainWindow->ensureAgvModbusBackgroundReconnect();
+                        }
                     } else {  // 退出
                         allPassed = false;
                         check.message = "错误：AGV控制器连接失败";

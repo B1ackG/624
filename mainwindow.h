@@ -1114,9 +1114,9 @@ private:
 
     /** @brief 根据 AGV（默认 192.168.0.131）寄存器缓存刷新六自由度仪表（73~84） */
     void refreshSixAxisDisplaysFromAgvRegisters(int changedAddress);
-    /** @brief 根据 AGV 寄存器缓存刷新 Main 页面状态仪表位置（250~293） */
+    /** @brief 根据 AGV 寄存器缓存刷新 Main 页面状态仪表位置（350~393） */
     void refreshMainStatusDisplaysFromAgvRegisters(int changedAddress);
-    /** @brief 根据 AGV 寄存器缓存刷新 Main 页面状态仪表速度（20~63） */
+    /** @brief 根据 AGV 寄存器缓存刷新 Main 页面状态仪表速度（394~437） */
     void refreshMainStatusSpeedFromAgvRegisters(int changedAddress);
     
     /** @brief 当前外部矩阵键场景（夹具/拧紧/底盘/六轴） */

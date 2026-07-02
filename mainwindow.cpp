@@ -2272,10 +2272,10 @@ void MainWindow::initSliderEditUI()
                 this, [this](double /*oldValue*/, double newValue) {
                     const double speedPercent = qBound(0.0, newValue, 100.0);
                     const int speedValue = qBound(0, static_cast<int>(qRound(speedPercent)), 100);
-                    // docs/624.csv: AGV 5001 为点动速度(0-100%)；10000/10001 为备用同义组，上位机采用 5001
-                    writeToAGVDevice(5001, speedValue);
+                    // AGV 501 为机器人全局速度(0-100%)
+                    writeToAGVDevice(501, speedValue);
 
-                    qCDebug(lcMainWindow) << "RobotSpeed(%)直写AGV地址5001, 值:" << speedValue;
+                    qCDebug(lcMainWindow) << "RobotSpeed(%)直写AGV地址501, 值:" << speedValue;
                 });
     } else {
         qWarning() << "未找到控件: TechSliderEdit_Robot_RobotSpeed";
@@ -4244,7 +4244,7 @@ void MainWindow::onModbusConnected()
 
     const bool startupFloatReadingEnabled = isFeatureEnabled("modbus_main", "modbus_main.float_reading");
     if (startupFloatReadingEnabled) {
-        // 延后批量浮点轮询，优先保障开机模式位读取（AGV502/126）先完成，避免启动阶段请求拥塞。
+        // 延后批量浮点轮询，优先保障开机模式位读取（AGV501/502/126）先完成，避免启动阶段请求拥塞。
         QTimer::singleShot(2500, this, [this]() {
             if (MainDeviceModbusApi::isReady(m_modbusManager)) {
                 setupModbusFloatReading();
@@ -4258,7 +4258,7 @@ void MainWindow::onModbusConnected()
             MainDeviceModbusApi::readHoldingRegisters(m_modbusManager, 126, 1);
         }
         if (m_agvModbusManager && m_agvModbusManager->isConnected()) {
-            m_agvModbusManager->readMultipleRegisters(502, 1);
+            m_agvModbusManager->readMultipleRegisters(501, 2);
         }
     };
 
@@ -4467,7 +4467,7 @@ void MainWindow::pollModbusVariables()
 static QMap<int, quint16> g_registerCache;
 /** 六自由度 73~84：来自 AGV Modbus（默认 m_agvHost / 192.168.0.131），与主设备寄存器缓存分离 */
 static QMap<int, quint16> g_sixAxisRegisterCache;
-/** Main 页面状态仪表位置 250~293、速度 20~63：来自 AGV Modbus，每4个寄存器拼double。 */
+/** Main 页面状态仪表位置 350~393、速度 394~437：来自 AGV Modbus，每4个寄存器拼double。 */
 static QMap<int, quint16> g_mainStatusRegisterCache;
 static QMap<int, quint16> g_mainStatusSpeedRegisterCache;
 
@@ -4568,7 +4568,7 @@ void MainWindow::refreshSixAxisDisplaysFromAgvRegisters(int address)
 
 void MainWindow::refreshMainStatusDisplaysFromAgvRegisters(int address)
 {
-    if (address < 250 || address > 293) {
+    if (address < 350 || address > 393) {
         return;
     }
 
@@ -4576,17 +4576,17 @@ void MainWindow::refreshMainStatusDisplaysFromAgvRegisters(int address)
         int startAddr;
         const char *gaugeName;
     } mainStatusRegs[] = {
-        {250, "main_ArcGauge_Status1"},
-        {254, "main_ArcGauge_Status2"},
-        {258, "main_ArcGauge_Status3"},
-        {262, "main_ArcGauge_Status4"},
-        {266, "main_ArcGauge_Status5"},
-        {270, "main_ArcGauge_Status6"},
-        {274, "main_ArcGauge_Status7"},
-        {278, "main_ArcGauge_Status8"},
-        {282, "main_ArcGauge_Status9"},
-        {286, "main_ArcGauge_Status10"},
-        {290, "main_ArcGauge_Status11"}
+        {350, "main_ArcGauge_Status1"},
+        {354, "main_ArcGauge_Status2"},
+        {358, "main_ArcGauge_Status3"},
+        {362, "main_ArcGauge_Status4"},
+        {366, "main_ArcGauge_Status5"},
+        {370, "main_ArcGauge_Status6"},
+        {374, "main_ArcGauge_Status7"},
+        {378, "main_ArcGauge_Status8"},
+        {382, "main_ArcGauge_Status9"},
+        {386, "main_ArcGauge_Status10"},
+        {390, "main_ArcGauge_Status11"}
     };
 
     for (const auto &item : mainStatusRegs) {
@@ -4619,7 +4619,7 @@ void MainWindow::refreshMainStatusDisplaysFromAgvRegisters(int address)
 
 void MainWindow::refreshMainStatusSpeedFromAgvRegisters(int address)
 {
-    if (address < 20 || address > 63) {
+    if (address < 394 || address > 437) {
         return;
     }
 
@@ -4627,17 +4627,17 @@ void MainWindow::refreshMainStatusSpeedFromAgvRegisters(int address)
         int startAddr;
         const char *gaugeName;
     } mainStatusSpeedRegs[] = {
-        {20, "main_ArcGauge_Status1"},
-        {24, "main_ArcGauge_Status2"},
-        {28, "main_ArcGauge_Status3"},
-        {32, "main_ArcGauge_Status4"},
-        {36, "main_ArcGauge_Status5"},
-        {40, "main_ArcGauge_Status6"},
-        {44, "main_ArcGauge_Status7"},
-        {48, "main_ArcGauge_Status8"},
-        {52, "main_ArcGauge_Status9"},
-        {56, "main_ArcGauge_Status10"},
-        {60, "main_ArcGauge_Status11"}
+        {394, "main_ArcGauge_Status1"},
+        {398, "main_ArcGauge_Status2"},
+        {402, "main_ArcGauge_Status3"},
+        {406, "main_ArcGauge_Status4"},
+        {410, "main_ArcGauge_Status5"},
+        {414, "main_ArcGauge_Status6"},
+        {418, "main_ArcGauge_Status7"},
+        {422, "main_ArcGauge_Status8"},
+        {426, "main_ArcGauge_Status9"},
+        {430, "main_ArcGauge_Status10"},
+        {434, "main_ArcGauge_Status11"}
     };
 
     for (const auto &item : mainStatusSpeedRegs) {
@@ -4723,14 +4723,6 @@ void MainWindow::onModbusRegisterValueChanged(int address, quint16 value)
         }
 
         updateFunctionSwitchVisuals();
-    }
-
-    if (allowUiStateSync && address == 130) {
-        if (TechSliderEdit *robotSpeedSlider = findChild<TechSliderEdit*>("TechSliderEdit_Robot_RobotSpeed")) {
-            const QSignalBlocker blocker(robotSpeedSlider);
-            const double clamped = qBound(robotSpeedSlider->minimum(), static_cast<double>(value), robotSpeedSlider->maximum());
-            robotSpeedSlider->setValue(clamped);
-        }
     }
 
     if (address == 134) {
@@ -5086,7 +5078,7 @@ void MainWindow::readMainControlSyncRegisters()
         return;
     }
 
-    // 控制同步组（默认 125~130）：运动模式、机器人速度同步位；点动/步进模式由 AGV 502 同步。
+    // 控制同步组（默认 125~130）：运动模式；机器人速度由 AGV 501 同步；点动/步进模式由 AGV 502 同步。
     MainDeviceModbusApi::readHoldingRegisters(m_modbusManager,
                                               m_mainControlSyncStart,
                                               m_mainControlSyncCount);
@@ -5382,23 +5374,31 @@ void MainWindow::setupAGVModbus()
                     refreshSixAxisDisplaysFromAgvRegisters(address);
                 }
 
-                // Main 页面状态仪表位置 250~293：AGV 每4个寄存器拼一个 double。
-                if (address >= 250 && address <= 293) {
+                // Main 页面状态仪表位置 350~393：AGV 每4个寄存器拼一个 double。
+                if (address >= 350 && address <= 393) {
                     g_mainStatusRegisterCache[address] = value;
                     refreshMainStatusDisplaysFromAgvRegisters(address);
                 }
 
-                // Main 页面状态仪表速度 20~63：AGV 每4个寄存器拼一个 double。
-                if (address >= 20 && address <= 63) {
+                // Main 页面状态仪表速度 394~437：AGV 每4个寄存器拼一个 double。
+                if (address >= 394 && address <= 437) {
                     g_mainStatusSpeedRegisterCache[address] = value;
                     refreshMainStatusSpeedFromAgvRegisters(address);
                 }
 
+                // 机器人全局速度：AGV 501（0-100%）
+                if (m_uiStateSyncEnabled && address == 501) {
+                    if (TechSliderEdit *robotSpeedSlider = findChild<TechSliderEdit*>("TechSliderEdit_Robot_RobotSpeed")) {
+                        const QSignalBlocker blocker(robotSpeedSlider);
+                        const double clamped = qBound(robotSpeedSlider->minimum(), static_cast<double>(value), robotSpeedSlider->maximum());
+                        robotSpeedSlider->setValue(clamped);
+                    }
+                }
+
                 // 点动/步进模式：AGV 502（1=点动，2=步进/数字化）
                 if (address == 502) {
-                    const bool allowUiStateSync = m_uiStateSyncEnabled;
-                    if (allowUiStateSync) {
-                        syncStepModeUiByCurrentPage();
+                    syncStepModeUiByCurrentPage();
+                    if (m_uiStateSyncEnabled) {
                         updateStepTargetButtonsState();
                     }
                 }
@@ -5639,7 +5639,7 @@ void MainWindow::setupAGVUI()
         QStringList statusLabelNames = {
             "label_jog_running", "label_steering_align", "label_transverse_mode",
             "label_rotate_mode", "label_speed", "label_jog_displacement",
-            "label_battery1_text", "label_battery2_text", "label_agv_connection"
+            "label_battery1_text", "label_agv_connection"
         };
 
         for (const QString &name : statusLabelNames) {
@@ -5731,9 +5731,8 @@ void MainWindow::onAGVModbusConnected()
             m_agvModbusManager->readMultipleRegisters(153, 2);
             m_agvModbusManager->readMultipleRegisters(73, 12);
             m_agvModbusManager->readMultipleRegisters(302, 1);
-            m_agvModbusManager->readMultipleRegisters(20, 44);
-            m_agvModbusManager->readMultipleRegisters(250, 44);
-            m_agvModbusManager->readMultipleRegisters(502, 1);
+            m_agvModbusManager->readMultipleRegisters(350, 88);
+            m_agvModbusManager->readMultipleRegisters(501, 2);
             m_agvModbusManager->readMultipleRegisters(600, 2);
             m_agvModbusManager->readMultipleRegisters(613, 3);
         });
@@ -5842,9 +5841,19 @@ void MainWindow::onAGVWordVariableChanged(int address, quint16 value)
         int batteryPercent = qMin(static_cast<int>(value), 100);
         onAGVUpdateProgressBar("progressBar_battery1", batteryPercent);
         onAGVUpdateStatusLabel("label_battery1_text", QString("%1%").arg(batteryPercent));
-    } else if (address == 103) {
-        int batteryPercent = qMin(static_cast<int>(value), 100);
-        onAGVUpdateStatusLabel("label_battery2_text", QString("%1%").arg(batteryPercent));
+    } else if (address == 156) {
+        const bool isCharging = (value == 1);
+        QObject *root = ui->StackedWidget;
+        BatteryWidget *bw = root ? root->findChild<BatteryWidget*>(QStringLiteral("progressBar_battery1"),
+                                                                   Qt::FindChildrenRecursively)
+                                 : nullptr;
+        if (!bw) {
+            bw = this->findChild<BatteryWidget*>(QStringLiteral("progressBar_battery1"),
+                                                 Qt::FindChildrenRecursively);
+        }
+        if (bw) {
+            bw->setCharging(isCharging);
+        }
     }
 
     // 特别处理行驶速度（地址104）
@@ -6485,8 +6494,8 @@ void MainWindow::onControlModeClicked()
         m_controlMode = WIRELESS_MODE;
         m_controlModeBtn->setText("遥控器控制");
 
-        // 无线控制 -> AGV设备500写1
-        writeToAGVDevice(500, 1);
+        // 无线控制 -> AGV设备500写1（模式切换写绕过遥控器互锁）
+        writeToAGVDevice(500, 1, true);
 
         qCDebug(lcMainWindow) << "切换到遥控器控制模式";
         ui->statusBar->showMessage("已切换到遥控器控制模式", 2000);
@@ -6501,8 +6510,8 @@ void MainWindow::onControlModeClicked()
         m_controlMode = WIRED_MODE;
         m_controlModeBtn->setText("示教器控制");
 
-        // 有线控制 -> AGV设备500写2
-        writeToAGVDevice(500, 2);
+        // 有线控制 -> AGV设备500写2（模式切换写绕过遥控器互锁）
+        writeToAGVDevice(500, 2, true);
 
         qCDebug(lcMainWindow) << "切换到示教器控制模式";
         ui->statusBar->showMessage("已切换到示教器控制模式", 2000);
@@ -10520,7 +10529,7 @@ QList<MainWindow::ControllableButtonInfo> MainWindow::controllableButtons() cons
 void MainWindow::sendRemoveWarningModbusWrites()
 {
     writeToMainDevice(290, 1);
-    // AGV 290 属于 Status11 位置反馈块(250~293)，消警仅写主控 290
+    // 消警仅写主控 290；AGV Status11 位置反馈在 390~393
 }
 
 QStringList MainWindow::agvChassisEstopSourcesFromRegister150(quint16 reg150) const

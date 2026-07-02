@@ -87,7 +87,6 @@ void ModbusVariables::initSendVariables()
 
     // %MW 系列 - 字变量
     addVariable("发送上位机电池1电量", "%MW102", VAR_INT, 0, 100, "%", "0-100%");
-    addVariable("发送上位机电池2电量", "%MW103", VAR_INT, 0, 100, "%", "0-100%");
     addVariable("发送上位机行驶速度", "%MW104", VAR_INT, 0, 50000, "mm/min", "0-3Km/h");
     addVariable("发送上位机点动位移", "%MW105", VAR_INT, -1000, 1000, "mm", "-1000 ~ +1000 mm");
 

@@ -430,18 +430,27 @@ void AGVModbusManager::pollRegisters()
     // 组0: 0    (OA/驻车相关控制位)
     // 组1: 155  (底盘转向模式状态值：1~5)
     // 组2: 50-51 (触边/避障/心跳位状态 + 驻车状态位)
-    // 组3: 102-105 (电池1、电池2、速度、点动位移)
+    // 组3: 102-105 (电池1电量、速度、点动位移)
     // 组4: 110-113 (故障码1-4)
     // 组5: 114-117 (故障码5-8)
     // 组6: 100  (有线/无线控制模式)
     // 组7: 153-154 (运动速度/转向角度同步)
     // 组8: 151-152 (X/Y 倾角)
     // 组9: 73-84 (六自由度显示，与 MainWindow 六轴页同步)
-    // 组10: 502 (点动/步进模式 1=点动 2=数字化)；600-601 (六轴步进值)；613-615 (六轴点动/步进命令通道读回，不回填 g_registerCache，避免与主设备大力 FY 冲突)
+    // 组10: 501-502 (机器人全局速度 501、点动/步进模式 502)；600-601 (六轴步进值)；613-615 (六轴点动/步进命令通道读回，不回填 g_registerCache，避免与主设备大力 FY 冲突)
     // 组11: 302  (六轴/平台限位：bit2=正限位到达 bit3=负限位到达，见 docs/624.csv)
-    // 组12: 250-293 (Main 页面 11 组状态仪表位置，每4个寄存器拼double)
-    // 组13: 20-63 (Main 页面 11 组状态仪表速度，每4个寄存器拼double)
+    // 组12: 350-437 (Main 页面 11 组状态仪表位置 350~393 + 速度 394~437，每4个寄存器拼double)
     static int pollGroup = 0;
+
+    // 地址156(电池1充电状态)采用独立时隙轮询，避免与常规轮询同周期并发发送。
+    static int chargingPollTick = 0;
+    const int chargingPollPeriod = qMax(1, 5000 / qMax(1, m_pollInterval));
+    ++chargingPollTick;
+    if (chargingPollTick >= chargingPollPeriod) {
+        chargingPollTick = 0;
+        readMultipleRegisters(156, 1);
+        return;
+    }
 
     switch (pollGroup) {
     case 0:
@@ -475,7 +484,7 @@ void AGVModbusManager::pollRegisters()
         readMultipleRegisters(73, 12);
         break;
     case 10:
-        readMultipleRegisters(502, 1);
+        readMultipleRegisters(501, 2);
         readMultipleRegisters(600, 2);
         readMultipleRegisters(613, 3);
         break;
@@ -483,16 +492,13 @@ void AGVModbusManager::pollRegisters()
         readMultipleRegisters(302, 1);
         break;
     case 12:
-        readMultipleRegisters(250, 44);
-        break;
-    case 13:
-        readMultipleRegisters(20, 44);
+        readMultipleRegisters(350, 88);
         break;
     default:
         break;
     }
 
-    pollGroup = (pollGroup + 1) % 14;
+    pollGroup = (pollGroup + 1) % 13;
 }
 
 void AGVModbusManager::readMultipleRegisters(int startAddress, int count)
@@ -546,6 +552,8 @@ void AGVModbusManager::readMultipleRegisters(int startAddress, int count)
             } else {
                 processWordVariables(address, value);
             }
+        } else if (address == 156) {
+            processWordVariables(address, value);
         }
     }
 }
@@ -667,12 +675,8 @@ void AGVModbusManager::processWordVariables(int address, quint16 value)
         emit updateStatusLabel("label_battery1_text", QString("%1%").arg(batteryPercent));
         emit wordVariableChanged(address, value); // 兜底链路：允许 UI 直接基于寄存器更新
     }
-    else if (varName == "battery2") {
-        // 电池2电量 (0-100%)
-        int batteryPercent = qMin(value, static_cast<quint16>(100));
-        qDebug() << "电池2电量:" << batteryPercent << "%";
-        emit updateStatusLabel("label_battery2_text", QString("%1%").arg(batteryPercent));
-        emit wordVariableChanged(address, value); // 兜底链路：允许 UI 直接基于寄存器更新
+    else if (varName == "battery1_charging") {
+        emit wordVariableChanged(address, value);
     }
     else if (varName == "speed") {
         // 行驶速度 (mm/s) - 更新到wordVariableChanged信号，由MainWindow处理
@@ -763,9 +767,9 @@ QString AGVModbusManager::getWordVariableName(int address) const
     // 映射字变量地址到变量名
     static QMap<int, QString> wordMap = {
         {102, "battery1"},                   // 电池1电量（注意：同时是位变量）
-        {103, "battery2"},                   // 电池2电量
         {104, "speed"},                      // 行驶速度
         {105, "jog_displacement"},           // 点动位移
+        {156, "battery1_charging"},          // 电池1充电状态（1=充电中）
         {110, "fault_code_1"},               // 转向1故障代码
         {111, "fault_code_2"},               // 转向2故障代码
         {112, "fault_code_3"},               // 转向3故障代码

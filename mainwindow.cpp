@@ -9,6 +9,7 @@
 #include "mainmodbuspoller.h"
 #include "mainmodbusstatus.h"
 #include "modebuttonstyler.h"
+#include "navigationicon.h"
 #include <QMovie>
 #include <QDateTime>
 #include <QDebug>
@@ -411,7 +412,7 @@ const QMap<QString, DefaultModbusBinding> &knownButtonModbusBindings()
         {QStringLiteral("TBtn_RemoveWarning"), {
             {},
             makeSpecList({
-                makeModbusSpec(QStringLiteral("主控"), QStringLiteral("290"), QString(), QStringLiteral("1")),
+                makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("290"), QString(), QStringLiteral("1")),
                 makeModbusSpec(QStringLiteral("主控"), QStringLiteral("403"), QString(), QStringLiteral("0"))
             }),
             false}},
@@ -668,6 +669,45 @@ void MainWindow::setupConnections()
     setupSubsystemConnections();
 }
 
+void MainWindow::setupNavigationMenuIcons()
+{
+    if (!ui) {
+        return;
+    }
+
+    constexpr QColor kCyan(0, 200, 255);
+    const auto setIcon = [&](TechChamferToolButton *btn, NavIconKind kind, int px) {
+        if (!btn) {
+            return;
+        }
+        btn->setIcon(navigationIcon(kind, QSize(px, px), kCyan));
+        btn->setIconSize(QSize(px, px));
+    };
+
+    setIcon(ui->TBtn_PageNavMenu, NavIconKind::SystemMenu, 24);
+    setIcon(ui->TBtn_PermissionPage, NavIconKind::Permission, 22);
+    setIcon(ui->TBtn_HistoryRecord, NavIconKind::History, 22);
+    setIcon(ui->TBtn_CraftPage, NavIconKind::Craft, 22);
+
+    setIcon(ui->TBtn_DeviceControlMenu, NavIconKind::DeviceMenu, 24);
+    setIcon(ui->TBtn_FixtureControl, NavIconKind::Fixture, 22);
+    setIcon(ui->TBtn_TightenControl, NavIconKind::Tighten, 22);
+    setIcon(ui->TBtn_ChassisControl, NavIconKind::Chassis, 22);
+    setIcon(ui->TBtn_SixAxies, NavIconKind::SixAxis, 22);
+
+    setIcon(ui->TBtn_ControlModeMenu, NavIconKind::ControlMenu, 24);
+    setIcon(ui->TBtn_Stepmove, NavIconKind::StepMove, 22);
+    setIcon(ui->TBtn_ControlMode, NavIconKind::WiredControl, 22);
+    setIcon(ui->TBtn_MoveMode, NavIconKind::JointMode, 22);
+
+    constexpr QColor kClearAlarmIcon(255, 244, 244);
+    if (ui->TBtn_RemoveWarning) {
+        ui->TBtn_RemoveWarning->setIcon(
+            navigationIcon(NavIconKind::ClearAlarm, QSize(24, 24), kClearAlarmIcon));
+        ui->TBtn_RemoveWarning->setIconSize(QSize(24, 24));
+    }
+}
+
 void MainWindow::setupCollapsibleControlPanels()
 {
     if (!ui || !ui->centralwidget
@@ -676,14 +716,11 @@ void MainWindow::setupCollapsibleControlPanels()
         return;
     }
 
-    auto initMenuButton = [](TechChamferToolButton *button,
-                             const QString &text,
-                             const QString &iconPath) {
+    auto initMenuButton = [](TechChamferToolButton *button, const QString &text) {
         if (!button) {
             return;
         }
         button->setText(text);
-        button->setIcon(QIcon(iconPath));
         button->setIconSize(QSize(24, 24));
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         button->setCheckable(true);
@@ -745,9 +782,7 @@ void MainWindow::setupCollapsibleControlPanels()
                        {ui->TBtn_PermissionPage, ui->TBtn_HistoryRecord, ui->TBtn_CraftPage});
 
     m_pageNavigationMenuButton = ui->TBtn_PageNavMenu;
-    initMenuButton(m_pageNavigationMenuButton,
-                   QStringLiteral("系统管理"),
-                   QStringLiteral(":/Picture/home2.png"));
+    initMenuButton(m_pageNavigationMenuButton, QStringLiteral("系统管理"));
     if (m_pageNavigationMenuButton) {
         m_pageNavigationMenuButton->show();
         connect(m_pageNavigationMenuButton, &QToolButton::clicked,
@@ -761,9 +796,7 @@ void MainWindow::setupCollapsibleControlPanels()
                         ui->TBtn_ChassisControl, ui->TBtn_SixAxies});
 
     m_deviceControlMenuButton = ui->TBtn_DeviceControlMenu;
-    initMenuButton(m_deviceControlMenuButton,
-                   QStringLiteral("设备控制"),
-                   QStringLiteral(":/Picture/home2.png"));
+    initMenuButton(m_deviceControlMenuButton, QStringLiteral("设备控制"));
     if (m_deviceControlMenuButton) {
         m_deviceControlMenuButton->show();
         connect(m_deviceControlMenuButton, &QToolButton::clicked,
@@ -779,14 +812,14 @@ void MainWindow::setupCollapsibleControlPanels()
                        {ui->TBtn_MoveMode});
 
     m_controlModeMenuButton = ui->TBtn_ControlModeMenu;
-    initMenuButton(m_controlModeMenuButton,
-                   QStringLiteral("控制模式"),
-                   QStringLiteral(":/Picture/ModeSwitch.png"));
+    initMenuButton(m_controlModeMenuButton, QStringLiteral("控制模式"));
     if (m_controlModeMenuButton) {
         m_controlModeMenuButton->show();
         connect(m_controlModeMenuButton, &QToolButton::clicked,
                 this, &MainWindow::toggleControlModePanel);
     }
+
+    setupNavigationMenuIcons();
 
     const QList<QToolButton*> closeAfterNavClick = {
         ui->TBtn_PermissionPage,
@@ -2811,73 +2844,25 @@ void MainWindow::setupAdminPasswordPage()
     QPushButton *loginButton = new QPushButton("登录", container);
     loginButton->setObjectName("loginButton");
 
-    // 功能开关管理按钮 (仅厂家)
-    QPushButton *featureButton = new QPushButton("功能开关管理", container);
+    // 系统功能控制台入口 (仅厂家)
+    QPushButton *featureButton = new QPushButton("系统功能控制台", container);
     featureButton->setObjectName("featureButton");
     featureButton->setStyleSheet(
         "background-color: #55007f; color: #ffaa00; font-weight: bold; border: 2px solid #ffaa00;"
     );
     featureButton->setVisible(false);
 
+    QLabel *consoleHintLabel = new QLabel(
+        "网络与通信参数请在系统功能控制台 → 通信参数 中配置", container);
+    consoleHintLabel->setObjectName("consoleHintLabel");
+    consoleHintLabel->setAlignment(Qt::AlignCenter);
+    consoleHintLabel->setWordWrap(true);
+    consoleHintLabel->setVisible(false);
+
     // 注销按钮
     QPushButton *logoutButton = new QPushButton("注销 (返回操作员)", container);
     logoutButton->setObjectName("logoutButton");
     logoutButton->setVisible(false); // 默认隐藏，登录后显示
-
-    // 网络配置 (左右排布：WIN7_IP 和 远程模拟器)
-    QWidget *netConfigSection = new QWidget(container);
-    netConfigSection->setObjectName("netConfigSection");
-    QVBoxLayout *netMainLayout = new QVBoxLayout(netConfigSection);
-    netMainLayout->setContentsMargins(0, 0, 0, 0);
-    netMainLayout->setSpacing(10);
-
-    // 第一行：WIN7_IP
-    QHBoxLayout *row1Layout = new QHBoxLayout();
-    QLabel *ipPrefix = new QLabel("WIN7_IP: 192.168.1.", netConfigSection);
-    ipPrefix->setStyleSheet("color: #00ffff; font-family: 'Microsoft YaHei UI'; font-size: 14px;");
-    QLineEdit *ipHostEdit = new QLineEdit(netConfigSection);
-    ipHostEdit->setObjectName("ipHostEdit");
-    ipHostEdit->setPlaceholderText("100");
-    ipHostEdit->setText("100");
-    ipHostEdit->setFixedWidth(40);
-    ipHostEdit->setAlignment(Qt::AlignCenter);
-    ipHostEdit->setValidator(new QIntValidator(0, 255, ipHostEdit));
-    ipHostEdit->setStyleSheet("QLineEdit { background: rgba(0, 0, 0, 100); border: 1px solid #00c8ff; color: #ffaa00; border-radius: 4px; }");
-    
-    QPushButton *ipApplyBtn = new QPushButton("确认", netConfigSection);
-    ipApplyBtn->setFixedWidth(50);
-    ipApplyBtn->setStyleSheet("QPushButton { background-color: #004466; border: 1px solid #00c8ff; color: white; border-radius: 4px; font-size: 12px; }");
-
-    row1Layout->addWidget(ipPrefix);
-    row1Layout->addWidget(ipHostEdit);
-    row1Layout->addWidget(ipApplyBtn);
-    row1Layout->addStretch();
-
-    // 第二行：远程模拟器
-    QHBoxLayout *row2Layout = new QHBoxLayout();
-    QLabel *simPrefix = new QLabel("远程模拟器: 192.168.1.", netConfigSection);
-    simPrefix->setStyleSheet("color: #00ffff; font-family: 'Microsoft YaHei UI'; font-size: 14px;");
-    QLineEdit *simHostEdit = new QLineEdit(netConfigSection);
-    simHostEdit->setObjectName("simHostEdit");
-    simHostEdit->setPlaceholderText("70");
-    simHostEdit->setText("70");
-    simHostEdit->setFixedWidth(40);
-    simHostEdit->setAlignment(Qt::AlignCenter);
-    simHostEdit->setValidator(new QIntValidator(0, 255, simHostEdit));
-    simHostEdit->setStyleSheet("QLineEdit { background: rgba(0, 0, 0, 100); border: 1px solid #00c8ff; color: #ffaa00; border-radius: 4px; }");
-
-    QPushButton *simApplyBtn = new QPushButton("确认", netConfigSection);
-    simApplyBtn->setFixedWidth(50);
-    simApplyBtn->setStyleSheet("QPushButton { background-color: #004466; border: 1px solid #00c8ff; color: white; border-radius: 4px; font-size: 12px; }");
-
-    row2Layout->addWidget(simPrefix);
-    row2Layout->addWidget(simHostEdit);
-    row2Layout->addWidget(simApplyBtn);
-    row2Layout->addStretch();
-
-    netMainLayout->addLayout(row1Layout);
-    netMainLayout->addLayout(row2Layout);
-    netConfigSection->setVisible(false); // 默认隐藏
 
     // 错误提示
     QLabel *errorLabel = new QLabel("", container);
@@ -2897,7 +2882,7 @@ void MainWindow::setupAdminPasswordPage()
     containerLayout->addSpacing(30);
     containerLayout->addWidget(loginButton);
     containerLayout->addWidget(featureButton);
-    containerLayout->addWidget(netConfigSection); // 厂家登录后可见（包含本地IP及模拟器配置）
+    containerLayout->addWidget(consoleHintLabel);
     containerLayout->addWidget(logoutButton);
     containerLayout->addSpacing(15);
     containerLayout->addWidget(errorLabel);
@@ -2969,6 +2954,11 @@ void MainWindow::setupAdminPasswordPage()
         "    font-size: 12px;"
         "    font-style: italic;"
         "}"
+        "#consoleHintLabel {"
+        "    color: #6688aa;"
+        "    font-size: 11px;"
+        "    padding: 0 10px;"
+        "}"
         "#loginButton {"
         "    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,"
         "        stop:0 #00c8ff,"
@@ -3028,26 +3018,8 @@ void MainWindow::setupAdminPasswordPage()
     adminPage->setAttribute(Qt::WA_TranslucentBackground);
     adminPage->setStyleSheet(style);
 
-    // 连接 IP 确认按钮
-    connect(ipApplyBtn, &QPushButton::clicked, this, [this, ipHostEdit]() {
-        QString text = ipHostEdit->text();
-        if (!text.isEmpty()) {
-            updateTcpServerHost(text);
-            showNotification("WIN7_IP 已更新: 192.168.1." + text);
-        }
-    });
-
-    // 连接 模拟器 IP 确认按钮
-    connect(simApplyBtn, &QPushButton::clicked, this, [this, simHostEdit]() {
-        QString text = simHostEdit->text();
-        if (!text.isEmpty()) {
-            updateSimulatorHost(text);
-            showNotification("模拟器 IP 已更新: 192.168.1." + text);
-        }
-    });
-
     // 连接登录按钮
-    connect(loginButton, &QPushButton::clicked, this, [this, roleComboBox, passwordEdit, errorLabel, titleLabel, loginButton, logoutButton, hintLabel, featureButton, netConfigSection, ipHostEdit, simHostEdit]() {
+    connect(loginButton, &QPushButton::clicked, this, [this, roleComboBox, passwordEdit, errorLabel, titleLabel, loginButton, logoutButton, hintLabel, featureButton, consoleHintLabel]() {
         QString password = passwordEdit->text();
         UserRole selectedRole = static_cast<UserRole>(roleComboBox->currentData().toInt());
         QString roleName = roleComboBox->currentText();
@@ -3096,7 +3068,7 @@ void MainWindow::setupAdminPasswordPage()
             loginButton->setVisible(false);
             logoutButton->setVisible(true);
             featureButton->setVisible(m_currentUserRole == UserRole::Manufacturer);
-            netConfigSection->setVisible(m_currentUserRole == UserRole::Manufacturer);
+            consoleHintLabel->setVisible(m_currentUserRole == UserRole::Manufacturer);
             errorLabel->setVisible(false);
             passwordEdit->clear();
 
@@ -3124,7 +3096,7 @@ void MainWindow::setupAdminPasswordPage()
     });
 
     // 连接注销按钮
-    connect(logoutButton, &QPushButton::clicked, this, [this, titleLabel, roleComboBox, passwordEdit, hintLabel, loginButton, logoutButton, errorLabel, featureButton, netConfigSection]() {
+    connect(logoutButton, &QPushButton::clicked, this, [this, titleLabel, roleComboBox, passwordEdit, hintLabel, loginButton, logoutButton, errorLabel, featureButton, consoleHintLabel]() {
         // 记录注销
         OperationRecord record;
         record.timestamp = QDateTime::currentDateTime();
@@ -3147,7 +3119,7 @@ void MainWindow::setupAdminPasswordPage()
         loginButton->setVisible(true);
         logoutButton->setVisible(false);
         featureButton->setVisible(false);
-        netConfigSection->setVisible(false);
+        consoleHintLabel->setVisible(false);
         errorLabel->setVisible(false);
         
         showNotification("已注销，当前为操作员权限");
@@ -5420,6 +5392,11 @@ void MainWindow::setupAGVModbus()
                     syncCraftPlanSelectionFromRegister(value);
                 }
 
+                // 工艺执行完成：AGV 451 bit0 清 0
+                if (address == 451) {
+                    checkCraftExecuteCompletion(address, value);
+                }
+
                 // 六轴步进值 601：AGV 轮询回填 g_registerCache
                 if (address == 601) {
                     g_registerCache[address] = value;
@@ -6806,7 +6783,11 @@ void MainWindow::setupCraftPlanControl()
     TechPushButton *saveBtn = craftZone->findChild<TechPushButton *>(QStringLiteral("techBtn_Craft_SavePlan"));
     if (saveBtn) {
         connect(saveBtn, &TechPushButton::clicked, this, [this]() {
-            writeAGVRegisterBits(451, {qMakePair(1, true)}, QStringLiteral("夹具保存到选中方案"));
+            const bool ok = writeAGVRegisterBits(451, {qMakePair(1, true)},
+                                                 QStringLiteral("夹具保存到选中方案"));
+            if (ok) {
+                showToast(QStringLiteral("工艺保存成功"), ToastKind::Success);
+            }
         }, Qt::UniqueConnection);
     } else {
         qWarning() << "未找到 techBtn_Craft_SavePlan";
@@ -6815,7 +6796,32 @@ void MainWindow::setupCraftPlanControl()
     TechPushButton *executeBtn = craftZone->findChild<TechPushButton *>(QStringLiteral("techBtn_Craft_ExecutePlan"));
     if (executeBtn) {
         connect(executeBtn, &TechPushButton::clicked, this, [this]() {
-            writeAGVRegisterBits(451, {qMakePair(0, true)}, QStringLiteral("夹具执行选中方案"));
+            if (m_isCraftExecuteAlarmActive) {
+                qCDebug(lcMainWindow) << "[夹具方案] 工艺执行等待中，忽略重复点击";
+                return;
+            }
+
+            const bool ok = writeAGVRegisterBits(451, {qMakePair(0, true)},
+                                                 QStringLiteral("夹具执行选中方案"));
+            if (!ok) {
+                return;
+            }
+
+            m_isCraftExecuteAlarmActive = true;
+            showAlarm(QStringLiteral("正在运行到工艺指定位置"), QStringLiteral("#FFFF00"), false);
+
+            if (m_agvModbusManager && m_agvModbusManager->isConnected()) {
+                m_agvModbusManager->readMultipleRegisters(451, 1);
+            }
+
+            QTimer::singleShot(20000, this, [this]() {
+                if (!m_isCraftExecuteAlarmActive) {
+                    return;
+                }
+                m_isCraftExecuteAlarmActive = false;
+                hideAlarm();
+                qWarning() << "[夹具方案] 工艺执行等待 20 秒超时";
+            });
         }, Qt::UniqueConnection);
     } else {
         qWarning() << "未找到 techBtn_Craft_ExecutePlan";
@@ -9144,7 +9150,7 @@ void MainWindow::on_TBtn_RemoveWarning_clicked()
 {
     qCDebug(lcMainWindow) << "用户点击清除报警按钮";
 
-    sendRemoveWarningModbusWrites();
+    const bool agvWriteOk = sendRemoveWarningModbusWrites();
 
     // 清除力控超限错误，给403写0（写到192.168.1.13）
     ModbusThreadManager::instance()->writeSingleRegister(403, 0);
@@ -9165,6 +9171,9 @@ void MainWindow::on_TBtn_RemoveWarning_clicked()
 
     // 显示通知
     showNotification("报警已清除");
+    if (agvWriteOk) {
+        showToast(QStringLiteral("复位成功"), ToastKind::Success);
+    }
 
     // 记录操作
     OperationRecord record;
@@ -9412,8 +9421,8 @@ void MainWindow::updateAlarmDisplay()
         showAlarm(alarmMessage, "#ff5555", false);
     } else {
         // 没有报警时隐藏窗口
-        // 只有在没有转向切换报警时才隐藏
-        if (!m_isSteeringAlarmActive) {
+        // 只有在没有转向切换/工艺执行等待报警时才隐藏
+        if (!m_isSteeringAlarmActive && !m_isCraftExecuteAlarmActive) {
             hideAlarm();
         }
     }
@@ -9906,6 +9915,21 @@ void MainWindow::checkSteeringSwitchCompletion(int address, quint16 value)
         m_isSwitchingSteeringMode = false;
         m_targetSteeringWaitBit = -1;
         m_isSteeringAlarmActive = false;
+        hideAlarm();
+    }
+}
+
+void MainWindow::checkCraftExecuteCompletion(int address, quint16 value)
+{
+    Q_UNUSED(address);
+    if (!m_isCraftExecuteAlarmActive) {
+        return;
+    }
+
+    const bool bit0Set = (((value >> 0) & 0x01) == 1);
+    if (!bit0Set) {
+        qCDebug(lcMainWindow) << "[夹具方案] 451 bit0 已清 0，工艺执行完成";
+        m_isCraftExecuteAlarmActive = false;
         hideAlarm();
     }
 }
@@ -10667,10 +10691,30 @@ QList<MainWindow::ControllableButtonInfo> MainWindow::controllableButtons() cons
     return result;
 }
 
-void MainWindow::sendRemoveWarningModbusWrites()
+bool MainWindow::sendRemoveWarningModbusWrites()
 {
-    writeToMainDevice(290, 1);
-    // 消警仅写主控 290；AGV Status11 位置反馈在 390~393
+    if (!m_agvModbusManager || !m_agvModbusManager->isConnected()) {
+        if (!m_agvDisconnectedWarnedAddresses.contains(290)) {
+            qWarning() << "AGV Modbus未连接，无法写入地址290";
+            m_agvDisconnectedWarnedAddresses.insert(290);
+        }
+        return false;
+    }
+
+    m_agvDisconnectedWarnedAddresses.remove(290);
+
+    if (m_controlMode == WIRELESS_MODE) {
+        showWirelessModeWarningDialog();
+        return false;
+    }
+
+    const bool ok = m_agvModbusManager->writeSingleRegister(290, 1);
+    if (ok) {
+        m_agvRegisterShadow[290] = 1;
+    } else {
+        qWarning() << "[AGV] 消警写入请求发送失败 - 地址:290";
+    }
+    return ok;
 }
 
 QStringList MainWindow::agvChassisEstopSourcesFromRegister150(quint16 reg150) const

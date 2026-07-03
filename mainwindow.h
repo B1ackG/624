@@ -449,6 +449,8 @@ private slots:
     void onNonAGVSliderEditChanged(TechSliderEdit *changedSlider, double newValue, const QList<TechSliderEdit*> &allNonAGVSliders);
     /** @brief 检查转向切换完成状态（由 Modbus 值驱动） */
     void checkSteeringSwitchCompletion(int address, quint16 value);
+    /** @brief 检查工艺执行完成状态（AGV 451 bit0 清 0 后关闭等待弹窗） */
+    void checkCraftExecuteCompletion(int address, quint16 value);
 
     // 机器人步进与模式控制
     /** @brief 步进移动按钮点击 */
@@ -628,6 +630,7 @@ private:
     bool m_agvChassisEmergency51Bit5Flag = false;
     bool m_forceLimitFlag = false;
     bool m_isSteeringAlarmActive = false;
+    bool m_isCraftExecuteAlarmActive = false;
     bool m_isSwitchingSteeringMode = false;
     int m_targetSteeringWaitBit = -1;
     bool m_agvStationOffline51Bit1Flag = false;
@@ -982,7 +985,7 @@ private:
     bool userPopupsAllowed() const;
     void syncActiveUserPopups();
     QString formatUptimeSeconds(qint64 sec) const;
-    void sendRemoveWarningModbusWrites();
+    bool sendRemoveWarningModbusWrites();
 
 private:
     /** @brief 连接导航与页面切换相关信号 */
@@ -1002,6 +1005,8 @@ private:
 
     /** @brief 初始化底部折叠式导航与控制模式面板 */
     void setupCollapsibleControlPanels();
+    /** @brief 为导航主菜单及子按钮设置统一青色图标 */
+    void setupNavigationMenuIcons();
     void togglePageNavigationPanel();
     void toggleDeviceControlPanel();
     void toggleControlModePanel();

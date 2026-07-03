@@ -71,9 +71,13 @@ void FeatureSwitchManager::initializeFeatureSets()
 
         "modbus_main.polling",
         "modbus_main.float_reading",
+        "modbus_main.read_enabled",
+        "modbus_main.write_enabled",
         "modbus_main.read_logs",
         "modbus_main.write_logs",
 
+        "modbus_agv.read_enabled",
+        "modbus_agv.write_enabled",
         "modbus_agv.read_logs",
         "modbus_agv.write_logs",
 

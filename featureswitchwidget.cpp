@@ -504,7 +504,7 @@ FeatureSwitchWidget::FeatureSwitchWidget(QWidget *parent) : QWidget(parent)
         edit->installEventFilter(this);
     }
 
-    setWindowTitle("功能开关管理 (厂家权限)");
+    setWindowTitle("系统功能控制台 (厂家权限)");
     
     // 设置深色调工业风格样式
     setStyleSheet(
@@ -575,7 +575,7 @@ void FeatureSwitchWidget::setupUI()
     QVBoxLayout *logsLayout = makeTabLayout(QStringLiteral("日志调试"));
 
     // 大功能组
-    QGroupBox *bigGroup = new QGroupBox("核心功能层 (Big Features)");
+    QGroupBox *bigGroup = new QGroupBox("核心功能模块");
     QGridLayout *bigLayout = new QGridLayout(bigGroup);
     FeatureSwitchManager *mgr = FeatureSwitchManager::instance();
     
@@ -590,6 +590,7 @@ void FeatureSwitchWidget::setupUI()
     desc["modbus_agv"] = "AGV Modbus";
     desc["motion_control"] = "运动控制";
     desc["input_devices"] = "输入设备";
+    desc["force_sensor"] = "力传感器";
     desc["alarm_system"] = "报警系统";
 
     QStringList bigKeys = mgr->allBigFeatures().values();
@@ -605,7 +606,7 @@ void FeatureSwitchWidget::setupUI()
     baseLayout->addWidget(bigGroup);
 
     // 小功能项
-    QGroupBox *smallGroup = new QGroupBox("子功能细项 (Small Features)");
+    QGroupBox *smallGroup = new QGroupBox("子功能细项");
     QGridLayout *smallLayout = new QGridLayout(smallGroup);
     
     QStringList smallKeys = mgr->allSmallFeatures().values();
@@ -626,8 +627,8 @@ void FeatureSwitchWidget::setupUI()
     sdesc["tcp.remote_simulator"] = "远程 TCP 模拟器 (192.168.x.xx)";
     sdesc["modbus_main.polling"] = "主控轮询";
     sdesc["modbus_main.float_reading"] = "浮点解析";
-    sdesc["modbus_main.read_enabled"] = "Main Modbus 读使能";
-    sdesc["modbus_main.write_enabled"] = "Main Modbus 写使能";
+    sdesc["modbus_main.read_enabled"] = "主控 Modbus 读使能";
+    sdesc["modbus_main.write_enabled"] = "主控 Modbus 写使能";
     sdesc["modbus_main.read_logs"] = "主设备 Modbus 读日志";
     sdesc["modbus_main.write_logs"] = "主设备 Modbus 写日志";
     sdesc["modbus_agv.read_enabled"] = "AGV Modbus 读使能";
@@ -639,14 +640,14 @@ void FeatureSwitchWidget::setupUI()
     sdesc["motion.steering_mode"] = "转向模式";
     sdesc["motion.speed_mode"] = "速度模式";
     sdesc["motion.step_mode"] = "步进/点动";
-    sdesc["motion.control_mode_switch"] = "控制模式切换(示教/遥控)";
-    sdesc["motion.agv_oa_switch"] = "AGV避障开关";
-    sdesc["motion.agv_park_switch"] = "AGV驻车开关";
-    sdesc["motion.agv_speed_control"] = "AGV速度调节";
-    sdesc["motion.agv_angle_control"] = "AGV角度调节";
+    sdesc["motion.force_control"] = "力控模式";
     sdesc["input.matrix_key"] = "矩阵按键";
     sdesc["input.enable_button"] = "使能按钮";
+    sdesc["force.big_sensor"] = "大六轴力传感器";
+    sdesc["force.small_sensor"] = "小六轴力传感器";
+    sdesc["force.clear_zero"] = "力传感器清零";
     sdesc["alarm.emergency_stop"] = "急停报警";
+    sdesc["alarm.force_limit"] = "力限报警";
     sdesc["alarm.steering_switch"] = "转向模式切换报警";
     sdesc["alarm.popup"] = "报警弹窗显示";
     sdesc["alarm.status_logs"] = "报警状态周期日志";
@@ -690,7 +691,7 @@ void FeatureSwitchWidget::setupUI()
     }
     baseLayout->addWidget(smallGroup);
 
-    QGroupBox *logGroup = new QGroupBox("日志类型开关 (Log Switches)");
+    QGroupBox *logGroup = new QGroupBox("日志类型开关");
     QGridLayout *logLayout = new QGridLayout(logGroup);
     QStringList logKeys = logSwitchKeys.values();
     logKeys.sort();
@@ -778,7 +779,7 @@ void FeatureSwitchWidget::setupNetworkUI(QVBoxLayout *scrollLayout)
         QStringLiteral("background-color: #002233; color: #ffffff; border: 1px solid #00c8ff; border-radius: 3px; padding: 3px;");
     const QString labelStyle = QStringLiteral("color: #88ccff;");
 
-    QGroupBox *netGroup = new QGroupBox(QStringLiteral("网络地址配置 (Network)"));
+    QGroupBox *netGroup = new QGroupBox(QStringLiteral("网络地址配置"));
     QVBoxLayout *netLayout = new QVBoxLayout(netGroup);
 
     auto addIpRow = [&](const QString &prefixLabel,
@@ -815,10 +816,10 @@ void FeatureSwitchWidget::setupNetworkUI(QVBoxLayout *scrollLayout)
         netLayout->addLayout(row);
     };
 
-    addIpRow(QStringLiteral("WIN7_IP: 192.168."), m_editWin7Subnet, m_editWin7Host);
+    addIpRow(QStringLiteral("操作记录 TCP 服务器: 192.168."), m_editWin7Subnet, m_editWin7Host);
     addIpRow(QStringLiteral("远程模拟器: 192.168."), m_editSimSubnet, m_editSimHost);
 
-    QLabel *hint = new QLabel(QStringLiteral("格式均为 192.168.x.xx；与「本机/远程 TCP 模拟器」开关配合使用，点击「立即生效」后写入 config.ini；WIN7 IP 会自动加入日志传输白名单"));
+    QLabel *hint = new QLabel(QStringLiteral("格式均为 192.168.x.xx；与「本机/远程 TCP 模拟器」开关配合使用，点击「立即生效」后写入 config.ini；操作记录上报服务器 IP 会自动加入日志传输白名单"));
     hint->setWordWrap(true);
     hint->setStyleSheet(QStringLiteral("color: #88ccff; font-size: 11px;"));
     netLayout->addWidget(hint);
@@ -828,7 +829,7 @@ void FeatureSwitchWidget::setupNetworkUI(QVBoxLayout *scrollLayout)
 
 void FeatureSwitchWidget::setupPollingUI(QVBoxLayout *scrollLayout)
 {
-    QGroupBox *pollGroup = new QGroupBox("通信轮询参数 (Polling Settings)");
+    QGroupBox *pollGroup = new QGroupBox("通信轮询参数");
     QVBoxLayout *pollLayout = new QVBoxLayout(pollGroup);
 
     m_cbUiStateSync = new QCheckBox("启用控件状态同步");
@@ -866,7 +867,7 @@ void FeatureSwitchWidget::setupSliderLimitUI(QVBoxLayout *scrollLayout)
     const QString lineEditStyle =
         QStringLiteral("background-color: #002233; color: #ffffff; border: 1px solid #00c8ff; border-radius: 3px;");
 
-    QGroupBox *arcGroup = new QGroupBox(QStringLiteral("TechArcGauge 显示与参数范围"));
+    QGroupBox *arcGroup = new QGroupBox(QStringLiteral("环形仪表显示与参数范围"));
     QVBoxLayout *arcLayout = new QVBoxLayout(arcGroup);
 
     QLabel *arcHint = new QLabel(
@@ -1038,10 +1039,6 @@ QMap<QString, SliderEditDefaults> builtinSliderEditDefaults()
     const auto put = [&](const char *name, double vmin, double vmax) {
         defaults.insert(QString::fromLatin1(name), {vmin, vmax});
     };
-    put("TechSliderEdit_HoriSupSec_RotationSpeed", 0, 5);
-    put("TechSliderEdit_HoriSupSec_MoveSpeed", 0, 20);
-    put("TechSliderEdit_VeSupSec_MoveSpeed", 0, 35);
-    put("TechSliderEdit_EOAT_RotationSpeed", 0, 100);
     put("SEdit_AGV_MoveSpeed", 0, 100);
     put("SEdit_AGV_Angle", -25, 25);
     put("TechSliderEdit_Robot_RobotSpeed", 0, 100);
@@ -1063,7 +1060,7 @@ void FeatureSwitchWidget::setupTechSliderEditUI(QVBoxLayout *scrollLayout)
     const QString lineEditStyle =
         QStringLiteral("background-color: #002233; color: #ffffff; border: 1px solid #00c8ff; border-radius: 3px;");
 
-    QGroupBox *group = new QGroupBox(QStringLiteral("TechSliderEdit 显示与范围"));
+    QGroupBox *group = new QGroupBox(QStringLiteral("滑块输入显示与范围"));
     QVBoxLayout *layout = new QVBoxLayout(group);
 
     QLabel *hint = new QLabel(

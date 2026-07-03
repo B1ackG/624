@@ -25,6 +25,7 @@ SOURCES += \
     mainmodbusstatus.cpp \
     mappingconfig.cpp \
     modebuttonstyler.cpp \
+    navigationicon.cpp \
     matrixkeymonitor.cpp \
     matrixkeythreadmanager.cpp \
     modbustcpclient.cpp \
@@ -59,6 +60,7 @@ HEADERS += \
     mainmodbusstatus.h \
     mappingconfig.h \
     modebuttonstyler.h \
+    navigationicon.h \
     matrixkeymonitor.h \
     matrixkeythreadmanager.h \
     modbustcpclient.h \

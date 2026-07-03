@@ -8,6 +8,7 @@
 #include "mainmodbuslabelmapper.h"
 #include "mainmodbuspoller.h"
 #include "mainmodbusstatus.h"
+#include "modebuttonstyler.h"
 #include <QMovie>
 #include <QDateTime>
 #include <QDebug>
@@ -741,7 +742,7 @@ void MainWindow::setupCollapsibleControlPanels()
     m_pageNavigationPopup = makePopup(QStringLiteral("pageNavigationPopup"));
     moveButtonsToPopup(hiddenLayout,
                        m_pageNavigationPopup,
-                       {ui->TBtn_PermissionPage, ui->TBtn_HistoryRecord});
+                       {ui->TBtn_PermissionPage, ui->TBtn_HistoryRecord, ui->TBtn_CraftPage});
 
     m_pageNavigationMenuButton = ui->TBtn_PageNavMenu;
     initMenuButton(m_pageNavigationMenuButton,
@@ -789,7 +790,8 @@ void MainWindow::setupCollapsibleControlPanels()
 
     const QList<QToolButton*> closeAfterNavClick = {
         ui->TBtn_PermissionPage,
-        ui->TBtn_HistoryRecord
+        ui->TBtn_HistoryRecord,
+        ui->TBtn_CraftPage
     };
     for (QToolButton *button : closeAfterNavClick) {
         if (button) {
@@ -1005,6 +1007,7 @@ void MainWindow::setupNavigationConnections()
     const QList<QToolButton*> navButtons = {
         ui->TBtn_PermissionPage,
         ui->TBtn_HistoryRecord,
+        ui->TBtn_CraftPage,
         ui->TBtn_SixAxies
     };
     for (QToolButton *btn : navButtons) {
@@ -1018,6 +1021,7 @@ void MainWindow::setupNavigationConnections()
     const QList<TechChamferToolButton*> navChamferButtons = {
         ui->TBtn_PermissionPage,
         ui->TBtn_HistoryRecord,
+        ui->TBtn_CraftPage,
         ui->TBtn_SixAxies
     };
     for (TechChamferToolButton *btn : navChamferButtons) {
@@ -1033,6 +1037,13 @@ void MainWindow::setupNavigationConnections()
             ui->StackedWidget->setCurrentWidget(ui->page_SixAxies);
         }
         ui->TBtn_SixAxies->setChecked(true);
+    });
+
+    connect(ui->TBtn_CraftPage, &QPushButton::clicked, this, [this]() {
+        if (ui->page_Craft) {
+            ui->StackedWidget->setCurrentWidget(ui->page_Craft);
+        }
+        ui->TBtn_CraftPage->setChecked(true);
     });
 
     // 旧模板按钮 Btn_Switch* 已移除，页面切换统一由左侧工具按钮负责。
@@ -1409,6 +1420,7 @@ void MainWindow::updateNavigationButtonVisuals()
     const QList<TechChamferToolButton*> navButtons = {
         ui->TBtn_PermissionPage,
         ui->TBtn_HistoryRecord,
+        ui->TBtn_CraftPage,
         ui->TBtn_SixAxies
     };
     for (TechChamferToolButton *btn : navButtons) {
@@ -1455,7 +1467,7 @@ void MainWindow::applyToolButtonStyles(const QList<QToolButton*> &buttons)
             if (name == "TBtn_Stepmove" || name == "TBtn_MoveMode" ||
                 name == "TBtn_ControlMode" || name == "TBtn_RemoveWarning" ||
                 name == "TBtn_PermissionPage" ||
-                name == "TBtn_HistoryRecord" || name == "TBtn_SixAxies" ||
+                name == "TBtn_HistoryRecord" || name == "TBtn_CraftPage" || name == "TBtn_SixAxies" ||
                 name == "TBtn_FixtureControl" || name == "TBtn_TightenControl" ||
                 name == "TBtn_ChassisControl" ||
                 name == "TBtn_PageNavMenu" || name == "TBtn_DeviceControlMenu"
@@ -5403,6 +5415,11 @@ void MainWindow::setupAGVModbus()
                     }
                 }
 
+                // 夹具方案选中：AGV 5004（0=未选中，1~9=方案序号）
+                if (address == 5004) {
+                    syncCraftPlanSelectionFromRegister(value);
+                }
+
                 // 六轴步进值 601：AGV 轮询回填 g_registerCache
                 if (address == 601) {
                     g_registerCache[address] = value;
@@ -5735,6 +5752,8 @@ void MainWindow::onAGVModbusConnected()
             m_agvModbusManager->readMultipleRegisters(501, 2);
             m_agvModbusManager->readMultipleRegisters(600, 2);
             m_agvModbusManager->readMultipleRegisters(613, 3);
+            m_agvModbusManager->readMultipleRegisters(451, 1);
+            m_agvModbusManager->readMultipleRegisters(5004, 1);
         });
     }
 }
@@ -6685,6 +6704,128 @@ void MainWindow::setupAGVAngleControl()
     } else {
         qWarning() << "未找到SEdit_AGV_Angle控件";
     }
+}
+
+void MainWindow::updateCraftPlanButtonStyles(int activeIndex)
+{
+    static const QColor kActiveColor(0, 200, 255);
+    static const QColor kInactiveColor(127, 140, 141);
+    ModeButtonStyler::applyGroupStyle(
+        m_craftPlanButtons,
+        activeIndex,
+        kActiveColor,
+        kInactiveColor,
+        QColor(Qt::white),
+        TechPushButton::StyleHolographic,
+        false);
+}
+
+void MainWindow::syncCraftPlanSelectionFromRegister(quint16 value)
+{
+    if (!m_craftPlanGroup || m_craftPlanButtons.isEmpty()) {
+        return;
+    }
+
+    if (value > 9) {
+        qWarning() << "[夹具方案] 5004 非法值:" << value;
+        return;
+    }
+
+    m_craftPlanSyncing = true;
+    {
+        QSignalBlocker blocker(m_craftPlanGroup);
+        if (value == 0) {
+            for (QAbstractButton *btn : m_craftPlanGroup->buttons()) {
+                if (btn) {
+                    btn->setChecked(false);
+                }
+            }
+            updateCraftPlanButtonStyles(-1);
+        } else {
+            QAbstractButton *target = m_craftPlanGroup->button(static_cast<int>(value));
+            if (target) {
+                target->setChecked(true);
+            }
+            updateCraftPlanButtonStyles(static_cast<int>(value) - 1);
+        }
+    }
+    m_craftPlanSyncing = false;
+}
+
+void MainWindow::setupCraftPlanControl()
+{
+    if (!isBigFeatureEnabled("modbus_agv")) {
+        return;
+    }
+
+    QWidget *craftZone = findChild<QWidget *>(QStringLiteral("techZone_Craft"));
+    if (!craftZone) {
+        qWarning() << "未找到 techZone_Craft";
+        return;
+    }
+
+    m_craftPlanButtons.clear();
+    for (int i = 1; i <= 9; ++i) {
+        TechPushButton *btn = craftZone->findChild<TechPushButton *>(
+            QStringLiteral("techBtn_Craft_Plan_%1").arg(i));
+        if (!btn) {
+            qWarning() << "未找到 techBtn_Craft_Plan_" << i;
+        }
+        m_craftPlanButtons.append(btn);
+    }
+
+    if (!m_craftPlanGroup) {
+        m_craftPlanGroup = new QButtonGroup(this);
+        m_craftPlanGroup->setExclusive(true);
+    }
+
+    for (QAbstractButton *btn : m_craftPlanGroup->buttons()) {
+        m_craftPlanGroup->removeButton(btn);
+    }
+
+    for (int i = 0; i < m_craftPlanButtons.size(); ++i) {
+        TechPushButton *btn = m_craftPlanButtons[i];
+        if (!btn) {
+            continue;
+        }
+        btn->setCheckable(true);
+        m_craftPlanGroup->addButton(btn, i + 1);
+    }
+
+    connect(m_craftPlanGroup, &QButtonGroup::idClicked, this, [this](int id) {
+        if (m_craftPlanSyncing || id < 1 || id > 9) {
+            return;
+        }
+        updateCraftPlanButtonStyles(id - 1);
+        writeToAGVDevice(5004, id);
+        qCDebug(lcMainWindow) << "[夹具方案] 选择方案" << id << "，写入 5004";
+    }, Qt::UniqueConnection);
+
+    updateCraftPlanButtonStyles(-1);
+
+    TechPushButton *saveBtn = craftZone->findChild<TechPushButton *>(QStringLiteral("techBtn_Craft_SavePlan"));
+    if (saveBtn) {
+        connect(saveBtn, &TechPushButton::clicked, this, [this]() {
+            writeAGVRegisterBits(451, {qMakePair(1, true)}, QStringLiteral("夹具保存到选中方案"));
+        }, Qt::UniqueConnection);
+    } else {
+        qWarning() << "未找到 techBtn_Craft_SavePlan";
+    }
+
+    TechPushButton *executeBtn = craftZone->findChild<TechPushButton *>(QStringLiteral("techBtn_Craft_ExecutePlan"));
+    if (executeBtn) {
+        connect(executeBtn, &TechPushButton::clicked, this, [this]() {
+            writeAGVRegisterBits(451, {qMakePair(0, true)}, QStringLiteral("夹具执行选中方案"));
+        }, Qt::UniqueConnection);
+    } else {
+        qWarning() << "未找到 techBtn_Craft_ExecutePlan";
+    }
+
+    if (m_agvRegisterShadow.contains(5004)) {
+        syncCraftPlanSelectionFromRegister(m_agvRegisterShadow.value(5004));
+    }
+
+    qCDebug(lcMainWindow) << "夹具方案控制初始化完成";
 }
 
 // AGV避障开关按钮点击槽函数

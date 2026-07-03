@@ -248,6 +248,7 @@ void MainWindow::initializePageNames()
     m_pageNames[2] = "管理员验证";
     m_pageNames[3] = "六自由度";
     m_pageNames[4] = "底盘";
+    m_pageNames[5] = "工艺管理";
 }
 
 void MainWindow::initializeCorePagesAndUi()
@@ -270,6 +271,7 @@ void MainWindow::initializeCoreSubsystems()
         setupAGVModbus();
         setupAGVUI();
         applyModbusAccessSwitches();
+        setupCraftPlanControl();
     }
 
     if (isBigFeatureEnabled("motion_control")) {

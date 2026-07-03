@@ -65,5 +65,6 @@
         <file alias="Picture/624_Overall.png">Picture/624_Overall.png</file>
         <file alias="Picture/624_SixAxies.png">Picture/624_SixAxies.png</file>
         <file alias="Picture/zonePanel.png">Picture/zonePanel.png</file>
+        <file alias="Picture/zonePanel_Button.png">Picture/zonePanel_Button.png</file>
     </qresource>
 </RCC>

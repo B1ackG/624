@@ -437,7 +437,7 @@ void AGVModbusManager::pollRegisters()
     // 组7: 153-154 (运动速度/转向角度同步)
     // 组8: 151-152 (X/Y 倾角)
     // 组9: 73-84 (六自由度显示，与 MainWindow 六轴页同步)
-    // 组10: 501-502 (机器人全局速度 501、点动/步进模式 502)；600-601 (六轴步进值)；613-615 (六轴点动/步进命令通道读回，不回填 g_registerCache，避免与主设备大力 FY 冲突)
+    // 组10: 501-502 (机器人全局速度 501、点动/步进模式 502)；600-601 (六轴步进值)；613-615 (六轴点动/步进命令通道读回，不回填 g_registerCache，避免与主设备大力 FY 冲突)；451 (夹具执行/保存位)；5004 (夹具方案选中序号)
     // 组11: 302  (六轴/平台限位：bit2=正限位到达 bit3=负限位到达，见 docs/624.csv)
     // 组12: 350-437 (Main 页面 11 组状态仪表位置 350~393 + 速度 394~437，每4个寄存器拼double)
     static int pollGroup = 0;
@@ -487,6 +487,8 @@ void AGVModbusManager::pollRegisters()
         readMultipleRegisters(501, 2);
         readMultipleRegisters(600, 2);
         readMultipleRegisters(613, 3);
+        readMultipleRegisters(451, 1);
+        readMultipleRegisters(5004, 1);
         break;
     case 11:
         readMultipleRegisters(302, 1);

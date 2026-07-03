@@ -49,6 +49,7 @@ void MappingConfig::initDefaultMappings()
 
         // ==================== 常用按钮/控件映射补充（避免显示英文对象名） ====================
         m_controlNameMap["TBtn_craft"] = "工艺切换按钮";
+        m_controlNameMap["TBtn_CraftPage"] = "工艺管理按钮";
         m_controlNameMap["TBtn_RemoveWarning"] = "消除报警按钮";
         m_controlNameMap["TBtn_HistoryRecord"] = "历史记录按钮";
         m_controlNameMap["TBtn_PermissionPage"] = "权限页面按钮";

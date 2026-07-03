@@ -261,8 +261,7 @@ void TechArcGauge::paintEvent(QPaintEvent *)
 
     // Min / Max
     font.setPixelSize(size / 12);
-    painter.setFont(font);
-    painter.setPen(QColor("#91dfff"));
+    font.setBold(false);
 
     float rText = size / 2.0 - 5;
     float centerX = width() / 2.0;
@@ -289,6 +288,10 @@ void TechArcGauge::paintEvent(QPaintEvent *)
                          secondStr);
     }
 
+    font.setPixelSize(size / 12);
+    font.setBold(false);
+    painter.setFont(font);
+    painter.setPen(QColor("#ffc25c"));
     painter.drawText(QRectF(minPos.x() - 30, minPos.y() - 20, 40, 20), Qt::AlignRight | Qt::AlignVCenter, QString::number(m_minimum));
     painter.drawText(QRectF(maxPos.x()- 10, maxPos.y() - 20, 40, 20), Qt::AlignLeft | Qt::AlignVCenter, QString::number(m_maximum));
 }

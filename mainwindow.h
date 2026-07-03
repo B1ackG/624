@@ -356,6 +356,12 @@ public:
     void setupAGVMoveSpeedControl();
     /** @brief 初始化 AGV 角度控制 */
     void setupAGVAngleControl();
+    /** @brief 初始化夹具方案选择与控制（AGV 451/5004） */
+    void setupCraftPlanControl();
+    /** @brief 从 AGV 5004 同步夹具方案按钮选中态 */
+    void syncCraftPlanSelectionFromRegister(quint16 value);
+    /** @brief 刷新夹具方案按钮高亮（activeIndex: 0~8，-1 表示全部未选中） */
+    void updateCraftPlanButtonStyles(int activeIndex);
     /** @brief 初始化步进移动控制 */
     void setupStepMoveControl();
     /** @brief 配置步进移动行编辑 */
@@ -823,6 +829,9 @@ private:
     TechPushButton *m_techBtnAGV_Park = nullptr;
     TechPushButton *m_techBtnSpare1 = nullptr;
     TechPushButton *m_techBtnSpare2 = nullptr;
+    QButtonGroup *m_craftPlanGroup = nullptr;
+    QList<TechPushButton *> m_craftPlanButtons;
+    bool m_craftPlanSyncing = false;
 
     struct SpareButtonNameRegisterSpec {
         QString device;

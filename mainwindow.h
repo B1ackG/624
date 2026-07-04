@@ -244,9 +244,6 @@ public:
     /** @brief 外部按键在步进/点动模式未选择时的提示 */
     void showUnselectedStepModeHintDialog();
     void hideUnselectedStepModeHintDialog();
-    /** @brief 外部按键在坐标/关节模式未选择时的提示 */
-    void showUnselectedMoveModeHintDialog();
-    void hideUnselectedMoveModeHintDialog();
     /** @brief 遥控器控制互锁 Toast（无线模式下 AGV 写入前提示） */
     void showWirelessModeWarningDialog();
     void hideWirelessModeWarningDialog();
@@ -370,22 +367,20 @@ public:
     void setupStepMoveControl();
     /** @brief 配置步进移动行编辑 */
     void setupStepMoveLineEdits();
-    /** @brief 获取当前选中的步进目标寄存器（500~504） */
-    int selectedStepTargetRegister() const;
-    /** @brief 获取当前选中的步进目标 AGV 501 轴号（1~4，底盘目标返回 -1） */
-    int selectedStepTargetAgvAxis() const;
-    /** @brief 获取当前选中的步进目标名称 */
-    QString selectedStepTargetName() const;
     /** @brief 根据模式与当前页刷新步进控制分组可用态 */
     void updateStepMoveGroupBoxState();
-    /** @brief 根据模式启用或禁用步进目标按钮 */
-    void updateStepTargetButtonsState();
-    /** @brief 从 AGV 502 同步点动/步进模式 UI（所有页面） */
+    /** @brief 底盘步进模式下将 lineEdit_StepValue 写入 AGV 5 */
+    void commitAgvStepValueFromEdit();
+    /** @brief 六轴步进模式下将 lineEdit_SixAxies_StepValue 写入 AGV 601 */
+    void commitSixAxisStepValueFromEdit();
+    /** @brief 当前页点动/步进模式回读 AGV 地址（502=底盘，600=六轴，-1=不同步） */
+    int stepModeSyncAddressForCurrentPage() const;
+    /** @brief 向当前页对应 AGV 模式寄存器写入 1(点动)/2(步进) */
+    void writeStepModeToCurrentPage(int modeValue);
+    /** @brief 从 AGV 502(底盘)/600(六轴) 按页同步点动/步进模式 UI */
     void syncStepModeUiByCurrentPage();
-    /** @brief 将步进设置写入寄存器 */
-    void writeStepMoveRegisters();
-    /** @brief 清除步进寄存器 */
-    void clearStepMoveRegisters();
+    /** @brief 从 AGV 700 同步手动/视觉模式 UI 与提示窗 */
+    void syncVisualModeUiFromAgv700(quint16 value);
     
     // ==========================================
     // 7. 历史记录与日志 (History & Logging)
@@ -469,14 +464,6 @@ private slots:
     void onEnableButtonPressedStepMode();
     /** @brief 使能按键在步进模式下释放 */
     void onEnableButtonReleasedStepMode();
-    /** @brief J1 步进值变更 */
-    void onJ1MoveStepChanged(const QString &text);
-    /** @brief J2 步进值变更 */
-    void onJ2MoveStepChanged(const QString &text);
-    /** @brief J3 步进值变更 */
-    void onJ3MoveStepChanged(const QString &text);
-    /** @brief J4 步进值变更 */
-    void onJ4MoveStepChanged(const QString &text);
     /** @brief 转向模式变更回调
      *  @param mode 新的转向模式
      *  @param modbusValue 与 Modbus 对应的值
@@ -641,6 +628,7 @@ private:
     bool m_forceLimitFlag = false;
     bool m_isSteeringAlarmActive = false;
     bool m_isCraftExecuteAlarmActive = false;
+    bool m_isVisualControlAlarmActive = false;
     bool m_isSwitchingSteeringMode = false;
     int m_targetSteeringWaitBit = -1;
     bool m_agvStationOffline51Bit1Flag = false;
@@ -733,8 +721,7 @@ private:
     
     bool m_stepModeEnabled = false;
     bool m_stepModeUnknown = true;
-    bool m_isJointMode = true;
-    bool m_moveModeUnknown = true;
+    bool m_isVisualMode = false;
     bool m_forcecontrolMode = false;
     QHash<int, bool> m_robotExternalKeyPressed;
     quint64 m_robotExternalWriteSeq = 0;
@@ -742,6 +729,7 @@ private:
     QHash<int, bool> m_sixAxisExternalKeyPressed;
     quint64 m_sixAxisExternalWriteSeq = 0;
     int m_sixAxisActiveKey = -1;
+    QLabel *m_externalKeyLabels[7] = {};
 
     // ----- 通信轮询与重连参数（可持久化） -----
     int m_mainModbusPollIntervalMs = 500;
@@ -839,13 +827,8 @@ private:
     QVector<TechZonePanel*> m_contentZonePanels;
     QMap<QString, QVector<TechSliderLabel*>> m_pageSliders;
     QToolButton *m_btnStepMove = nullptr;
-    QButtonGroup *m_stepTargetGroup = nullptr;
-    QButtonGroup *m_sixAxisStepTargetGroup = nullptr;
     QLineEdit *m_stepValueEdit = nullptr;
-    QLineEdit *m_editJ1MoveStep = nullptr;
-    QLineEdit *m_editJ2MoveStep = nullptr;
-    QLineEdit *m_editJ3MoveStep = nullptr;
-    QLineEdit *m_editJ4MoveStep = nullptr;
+    QLineEdit *m_sixAxisStepValueEdit = nullptr;
     TechPushButton *m_techBtnAGV_OA = nullptr;
     TechPushButton *m_techBtnAGV_Park = nullptr;
     TechPushButton *m_techBtnSpare1 = nullptr;
@@ -1157,6 +1140,8 @@ private:
     
     /** @brief 当前外部矩阵键场景（夹具/拧紧/底盘/六轴） */
     ExternalKeyScene activeExternalKeyScene() const;
+    /** @brief 按当前页面更新 label_ExternalKey_1~7 可见性与文案 */
+    void updateExternalKeyLabels();
     /** @brief 夹具页 page_Fixture：○1~14 → AGV 501 轴 1~7 */
     void handleFixtureExternalKey(int keyNumber, bool pressed);
     /** @brief 拧紧页 page_Tighten：○1~8 → AGV 501 轴 8~11 */

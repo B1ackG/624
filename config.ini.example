@@ -4,13 +4,6 @@
 [ButtonVisibility]
 TBtn_SixAxies=true
 techBtn_resetSixAxies=true
-btnStepTargetSixAxis1=true
-btnStepTargetSixAxis2=true
-btnStepTargetSixAxis3=true
-btnStepTargetSixAxis4=true
-btnStepTargetSixAxis5=true
-btnStepTargetSixAxis6=true
-btnStepTargetSixAxis7=true
 main_ArcGauge_Status1=true
 main_ArcGauge_Status2=true
 main_ArcGauge_Status3=true

@@ -81,6 +81,9 @@ public:
      */
     void setInitialText(const QString &text);
 
+    /** @brief 当前绑定的目标输入框（确认输入时仍有效） */
+    QLineEdit *targetLineEdit() const { return m_targetLineEdit; }
+
     /**
      * @brief 设置目标控件并显示键盘
      *

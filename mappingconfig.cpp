@@ -31,7 +31,7 @@ void MappingConfig::initDefaultMappings()
     m_controlNameMap["TBtn_SixAxies"] = "六自由度";
     m_controlNameMap["TBtn_Stepmove"] = "步进/点动";
     m_controlNameMap["TBtn_ControlMode"] = "示教/遥控控制模式";
-    m_controlNameMap["TBtn_MoveMode"] = "坐标/关节模式";
+    m_controlNameMap["TBtn_MoveMode"] = "手动/视觉模式";
     m_controlNameMap["TBtn_RemoveWarning"] = "消除报警";
 
     // 当前 624 滑块输入
@@ -51,17 +51,6 @@ void MappingConfig::initDefaultMappings()
     }
     m_controlNameMap["techBtn_Craft_SavePlan"] = "保存工艺方案";
     m_controlNameMap["techBtn_Craft_ExecutePlan"] = "执行工艺方案";
-
-    // 步进目标选择
-    m_controlNameMap["btnStepTargetAxis1"] = "步进目标 J1";
-    m_controlNameMap["btnStepTargetAxis2"] = "步进目标 J2";
-    m_controlNameMap["btnStepTargetAxis3"] = "步进目标 J3";
-    m_controlNameMap["btnStepTargetAxis4"] = "步进目标 J4";
-    m_controlNameMap["btnStepTargetAgv"] = "步进目标 AGV";
-    for (int i = 1; i <= 7; ++i) {
-        m_controlNameMap[QString("btnStepTargetSixAxis%1").arg(i)] =
-            QString("六自由度步进目标 %1").arg(i);
-    }
 
     // ==================== 操作类型映射 ====================
     m_operationMap["valueChanged"] = "值发生改变";

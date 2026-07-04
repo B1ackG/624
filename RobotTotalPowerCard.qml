@@ -5,21 +5,28 @@ Item {
     property real currentPower: 0
     property string title: "Power"
     property string unit: "W"
+    property int valueDecimals: 0
+    property bool showCardBackground: true
     property int maxSamples: 50
     property var samples: []
     property real maxDisplayPower: 1000
 
-    implicitWidth: 240
-    implicitHeight: 90
+    implicitWidth: 270
+    implicitHeight: 110
 
     function appendSample(v) {
         var next = Math.max(0, Number(v))
-        var arr = samples.slice(0)
+        var arr = samples
+        if (!arr) {
+            arr = []
+        }
         arr.push(next)
         if (arr.length > maxSamples) {
             arr.shift()
         }
-        samples = arr
+        if (samples !== arr) {
+            samples = arr
+        }
 
         var localMax = 100
         for (var i = 0; i < arr.length; ++i) {
@@ -35,6 +42,7 @@ Item {
     Component.onCompleted: appendSample(currentPower)
 
     Rectangle {
+        visible: root.showCardBackground
         anchors.fill: parent
         radius: 18
         color: "#1A5FB4"
@@ -44,6 +52,7 @@ Item {
     }
 
     Rectangle {
+        visible: root.showCardBackground
         anchors.fill: parent
         anchors.margins: 2
         radius: 16
@@ -67,25 +76,39 @@ Item {
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.leftMargin: 12
-        anchors.topMargin: 8
-        text: "机器人当前总功率"
+        anchors.topMargin: 10
+        text: root.title
         color: "#A6D8FF"
         font.family: "Noto Sans CJK SC"
-        font.pixelSize: 12
+        font.pixelSize: 13
+        font.bold: true
         renderType: Text.NativeRendering
     }
 
     Text {
         id: valueText
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.rightMargin: 12
+        anchors.topMargin: 8
+        text: root.currentPower.toFixed(root.valueDecimals) + " " + root.unit
+        color: "#EAF7FF"
+        font.family: "Noto Sans CJK SC"
+        font.pixelSize: 30
+        font.bold: true
+        renderType: Text.NativeRendering
+    }
+
+    Text {
+        id: subtitleText
         anchors.left: parent.left
         anchors.top: titleText.bottom
         anchors.leftMargin: 12
-        anchors.topMargin: 0
-        text: Math.round(root.currentPower) + " " + root.unit
-        color: "#EAF7FF"
+        anchors.topMargin: 3
+        text: "实时趋势"
+        color: "#89D1FF"
         font.family: "Noto Sans CJK SC"
-        font.pixelSize: 24
-        font.bold: true
+        font.pixelSize: 11
         renderType: Text.NativeRendering
     }
 
@@ -94,9 +117,9 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 8
-        anchors.top: valueText.bottom
-        anchors.topMargin: 2
+        anchors.bottomMargin: 10
+        anchors.top: subtitleText.bottom
+        anchors.topMargin: 8
         anchors.leftMargin: 12
         anchors.rightMargin: 12
         antialiasing: true
@@ -118,7 +141,13 @@ Item {
             var innerW = w - leftPad - rightPad
             var innerH = h - topPad - bottomPad
 
-            ctx.strokeStyle = "#4A95C9CC"
+            var stripMode = !root.showCardBackground
+            var gridColor = stripMode ? "#A8DAFF44" : "#4A95C9CC"
+            var fillTop = stripMode ? "#FFAB4028" : "#3D8FE08A"
+            var fillBot = stripMode ? "#1A5FB412" : "#0A2F5C14"
+            var lineColor = stripMode ? "#FF9500" : "#69D0FF"
+
+            ctx.strokeStyle = gridColor
             ctx.lineWidth = 1
             ctx.setLineDash([4, 4])
             for (var g = 0; g < 4; ++g) {
@@ -149,8 +178,8 @@ Item {
             }
 
             var grad = ctx.createLinearGradient(0, topPad, 0, topPad + innerH)
-            grad.addColorStop(0.0, "#3D8FE08A")
-            grad.addColorStop(1.0, "#0A2F5C14")
+            grad.addColorStop(0.0, fillTop)
+            grad.addColorStop(1.0, fillBot)
             ctx.fillStyle = grad
             ctx.beginPath()
             ctx.moveTo(pts[0].x, topPad + innerH)
@@ -161,8 +190,8 @@ Item {
             ctx.closePath()
             ctx.fill()
 
-            ctx.strokeStyle = "#69D0FF"
-            ctx.lineWidth = 2
+            ctx.strokeStyle = lineColor
+            ctx.lineWidth = stripMode ? 2.5 : 2
             ctx.beginPath()
             ctx.moveTo(pts[0].x, pts[0].y)
             for (var k = 1; k < pts.length; ++k) {

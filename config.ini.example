@@ -1,5 +1,5 @@
 # 部署时复制为 config.ini（与可执行文件同目录）
-# 以下为六自由度页相关默认项；完整配置请参照 180 项目 config.ini 合并
+# 以下为当前 624 显示范围相关默认项；部署时可按现场量程调整
 
 [ButtonVisibility]
 TBtn_SixAxies=true
@@ -11,6 +11,17 @@ btnStepTargetSixAxis4=true
 btnStepTargetSixAxis5=true
 btnStepTargetSixAxis6=true
 btnStepTargetSixAxis7=true
+main_ArcGauge_Status1=true
+main_ArcGauge_Status2=true
+main_ArcGauge_Status3=true
+main_ArcGauge_Status4=true
+main_ArcGauge_Status5=true
+main_ArcGauge_Status6=true
+main_ArcGauge_Status7=true
+main_ArcGauge_Status8=true
+main_ArcGauge_Status9=true
+main_ArcGauge_Status10=true
+main_ArcGauge_Status11=true
 robot_ArcGauge_SixAxis1=true
 robot_ArcGauge_SixAxis2=true
 robot_ArcGauge_SixAxis3=true
@@ -19,6 +30,28 @@ robot_ArcGauge_SixAxis5=true
 robot_ArcGauge_SixAxis6=true
 
 [SliderLabelLimits]
+main_ArcGauge_Status1_min=-1000000
+main_ArcGauge_Status1_max=1000000
+main_ArcGauge_Status2_min=-1000000
+main_ArcGauge_Status2_max=1000000
+main_ArcGauge_Status3_min=-1000000
+main_ArcGauge_Status3_max=1000000
+main_ArcGauge_Status4_min=-1000000
+main_ArcGauge_Status4_max=1000000
+main_ArcGauge_Status5_min=-1000000
+main_ArcGauge_Status5_max=1000000
+main_ArcGauge_Status6_min=-1000000
+main_ArcGauge_Status6_max=1000000
+main_ArcGauge_Status7_min=-1000000
+main_ArcGauge_Status7_max=1000000
+main_ArcGauge_Status8_min=-1000000
+main_ArcGauge_Status8_max=1000000
+main_ArcGauge_Status9_min=-1000000
+main_ArcGauge_Status9_max=1000000
+main_ArcGauge_Status10_min=-1000000
+main_ArcGauge_Status10_max=1000000
+main_ArcGauge_Status11_min=-1000000
+main_ArcGauge_Status11_max=1000000
 robot_ArcGauge_SixAxis1_min=-15
 robot_ArcGauge_SixAxis1_max=15
 robot_ArcGauge_SixAxis2_min=-15

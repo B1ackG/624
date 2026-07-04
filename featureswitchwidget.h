@@ -47,6 +47,7 @@ private:
     void setupPollingUI(QVBoxLayout *scrollLayout);
     void setupSliderLimitUI(QVBoxLayout *scrollLayout);
     void setupTechSliderEditUI(QVBoxLayout *scrollLayout);
+    void refreshArcGaugeList();
     void loadTechSliderEditState();
     void saveTechSliderEditState();
     void setupInclinometerThresholdUI(QVBoxLayout *scrollLayout);
@@ -122,6 +123,8 @@ private:
         QLineEdit *maxEdit = nullptr;
     };
     QMap<QString, ArcGaugeEdits> m_arcGaugeEdits;
+    QWidget *m_arcGaugeListHost = nullptr;
+    QVBoxLayout *m_arcGaugeListLayout = nullptr;
 
     struct SliderEditEdits {
         QCheckBox *visible = nullptr;

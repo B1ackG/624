@@ -410,6 +410,8 @@ public:
     void initSpeedGaugeUI();
     /** @brief 初始化机器人总功率 QML 卡片 */
     void initRobotTotalPowerCard();
+    /** @brief 初始化拧紧页功率条（角度 | 扭矩 | 圈数） */
+    void initTightenPowerStrips();
     /** @brief 初始化 X/Y 倾角卡片（QWidget 版本） */
     void initInclinometerCards();
     /**
@@ -425,6 +427,10 @@ public:
     void updateSpeed(qreal newSpeed);
     /** @brief 更新机器人总功率显示（寄存器134） */
     void updateRobotTotalPower(quint16 powerValue);
+    /** @brief 更新拧紧功率条扭矩 QML 趋势 */
+    void updateTightenStripTorque(QQuickWidget *torqueQml, float torqueValue);
+    /** @brief 根据 AGV 550~561 刷新拧紧功率条 */
+    void refreshTightenPowerStripFromAgvRegisters(int address);
     /** @brief 更新倾角显示（AGV 151/152，寄存器值÷100） */
     void updateInclinometerValue(bool isXAxis, quint16 rawValue);
     /** @brief 初始化滑块编辑 UI */
@@ -801,6 +807,14 @@ private:
     QElapsedTimer m_appSessionUptimeTimer;
     QTimer *m_historyRuntimeUpdateTimer = nullptr;
     QQuickWidget *m_robotTotalPowerQml = nullptr;  // 使用 QML 版本总功率卡片
+    struct TightenPowerStripUi {
+        QWidget *host = nullptr;
+        QLabel *angleValueLabel = nullptr;
+        QLabel *revolutionValueLabel = nullptr;
+        QQuickWidget *torqueQml = nullptr;
+    };
+    TightenPowerStripUi m_tightenStrip1;
+    TightenPowerStripUi m_tightenStrip2;
     QWidget *m_inclinometerXCard = nullptr;  // QWidget 版本 X 轴倾角卡片容器
     QWidget *m_inclinometerYCard = nullptr;  // QWidget 版本 Y 轴倾角卡片容器
     QLabel *m_inclinometerXValueLabel = nullptr;

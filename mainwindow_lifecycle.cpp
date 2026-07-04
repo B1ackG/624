@@ -374,11 +374,9 @@ void MainWindow::initUI()
     initTechButtons();
     qDebug() << "[启动阶段] initUI: initTechButtons 完成，initSpeedGaugeUI 开始";
     initSpeedGaugeUI();
-    qDebug() << "[启动阶段] initUI: initSpeedGaugeUI 完成，initRobotTotalPowerCard 开始";
-    initRobotTotalPowerCard();
-    qDebug() << "[启动阶段] initUI: initRobotTotalPowerCard 完成，initInclinometerCards 开始";
-    initInclinometerCards();
-    qDebug() << "[启动阶段] initUI: initInclinometerCards 完成";
+    qDebug() << "[启动阶段] initUI: initSpeedGaugeUI 完成，initTightenPowerStrips 开始";
+    initTightenPowerStrips();
+    qDebug() << "[启动阶段] initUI: initTightenPowerStrips 完成";
 
     if (isFeatureEnabled("ui_navigation", "ui.virtual_keyboard")) {
         qDebug() << "[启动阶段] initUI: setupVirtualKeyboard 开始";

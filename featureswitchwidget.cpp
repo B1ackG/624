@@ -2,6 +2,7 @@
 #include "featureswitchmanager.h"
 #include "mainwindow.h"
 #include "mappingconfig.h"
+#include "techarcgauge.h"
 #include "techvirtualkeyboard.h"
 #include "techslideredit.h"
 #include <algorithm>
@@ -95,9 +96,6 @@ bool hasModbusOperation(const MainWindow::ControllableButtonInfo &info)
     if (info.objectName == QStringLiteral("techBtn_spare_1")
         || info.objectName == QStringLiteral("techBtn_spare_2")) {
         return true;
-    }
-    if (info.objectName == QStringLiteral("steeringModeSelector")) {
-        return false;
     }
     return !info.defaultReads.isEmpty() || !info.defaultWrites.isEmpty();
 }
@@ -884,62 +882,12 @@ void FeatureSwitchWidget::setupSliderLimitUI(QVBoxLayout *scrollLayout)
     arcToolbar->addStretch();
     arcLayout->addLayout(arcToolbar);
 
-    const QStringList arcGaugeNames = {
-        QStringLiteral("robot_ArcGauge_J1Angle"),
-        QStringLiteral("robot_ArcGauge_J2Height"),
-        QStringLiteral("robot_ArcGauge_J3Length"),
-        QStringLiteral("robot_ArcGauge_J4Angle"),
-        QStringLiteral("robot_ArcGauge_SixAxis1"),
-        QStringLiteral("robot_ArcGauge_SixAxis2"),
-        QStringLiteral("robot_ArcGauge_SixAxis3"),
-        QStringLiteral("robot_ArcGauge_SixAxis4"),
-        QStringLiteral("robot_ArcGauge_SixAxis5"),
-        QStringLiteral("robot_ArcGauge_SixAxis6")
-    };
-    const QMap<QString, QString> arcLabels = {
-        {QStringLiteral("robot_ArcGauge_J1Angle"), QStringLiteral("悬臂角度 (J1)")},
-        {QStringLiteral("robot_ArcGauge_J2Height"), QStringLiteral("升降高度 (J2)")},
-        {QStringLiteral("robot_ArcGauge_J3Length"), QStringLiteral("总伸展长度 (J3)")},
-        {QStringLiteral("robot_ArcGauge_J4Angle"), QStringLiteral("末端角度 (J4)")},
-        {QStringLiteral("robot_ArcGauge_SixAxis1"), QStringLiteral("六轴 RX")},
-        {QStringLiteral("robot_ArcGauge_SixAxis2"), QStringLiteral("六轴 RY")},
-        {QStringLiteral("robot_ArcGauge_SixAxis3"), QStringLiteral("六轴 RZ")},
-        {QStringLiteral("robot_ArcGauge_SixAxis4"), QStringLiteral("六轴 X")},
-        {QStringLiteral("robot_ArcGauge_SixAxis5"), QStringLiteral("六轴 Y")},
-        {QStringLiteral("robot_ArcGauge_SixAxis6"), QStringLiteral("六轴 Z")}
-    };
-
-    for (const QString &name : arcGaugeNames) {
-        QHBoxLayout *row = new QHBoxLayout();
-        QCheckBox *visibleCb = new QCheckBox(QStringLiteral("显示"));
-        visibleCb->setFixedWidth(56);
-
-        QLabel *lbl = new QLabel(arcLabels.value(name, name) + QStringLiteral(":"));
-        lbl->setFixedWidth(130);
-
-        QLineEdit *minEdit = new QLineEdit();
-        minEdit->setPlaceholderText(QStringLiteral("最小值"));
-        minEdit->setFixedWidth(72);
-        minEdit->setStyleSheet(lineEditStyle);
-        minEdit->installEventFilter(this);
-
-        QLineEdit *maxEdit = new QLineEdit();
-        maxEdit->setPlaceholderText(QStringLiteral("最大值"));
-        maxEdit->setFixedWidth(72);
-        maxEdit->setStyleSheet(lineEditStyle);
-        maxEdit->installEventFilter(this);
-
-        row->addWidget(visibleCb);
-        row->addWidget(lbl);
-        row->addWidget(new QLabel(QStringLiteral("Min:")));
-        row->addWidget(minEdit);
-        row->addWidget(new QLabel(QStringLiteral("Max:")));
-        row->addWidget(maxEdit);
-        row->addStretch();
-        arcLayout->addLayout(row);
-
-        m_arcGaugeEdits[name] = {visibleCb, minEdit, maxEdit};
-    }
+    m_arcGaugeListHost = new QWidget(arcGroup);
+    m_arcGaugeListLayout = new QVBoxLayout(m_arcGaugeListHost);
+    m_arcGaugeListLayout->setContentsMargins(0, 0, 0, 0);
+    m_arcGaugeListLayout->setSpacing(6);
+    arcLayout->addWidget(m_arcGaugeListHost);
+    refreshArcGaugeList();
 
     connect(arcShowAll, &QPushButton::clicked, this, [this]() {
         for (auto it = m_arcGaugeEdits.begin(); it != m_arcGaugeEdits.end(); ++it) {
@@ -1025,6 +973,92 @@ void FeatureSwitchWidget::setupSliderLimitUI(QVBoxLayout *scrollLayout)
                      QStringLiteral("负载超重阈值 (管理员页，整数):"));
 
     scrollLayout->addWidget(otherGroup);
+}
+
+void FeatureSwitchWidget::refreshArcGaugeList()
+{
+    if (!m_arcGaugeListLayout) {
+        return;
+    }
+
+    while (QLayoutItem *item = m_arcGaugeListLayout->takeAt(0)) {
+        if (QWidget *widget = item->widget()) {
+            widget->deleteLater();
+        }
+        delete item;
+    }
+    m_arcGaugeEdits.clear();
+
+    MainWindow *mainWindow = qobject_cast<MainWindow*>(parent());
+    QList<TechArcGauge*> gauges;
+    if (mainWindow) {
+        gauges = mainWindow->findChildren<TechArcGauge*>();
+    }
+
+    std::sort(gauges.begin(), gauges.end(), [](TechArcGauge *a, TechArcGauge *b) {
+        return a->objectName() < b->objectName();
+    });
+
+    if (gauges.isEmpty()) {
+        m_arcGaugeListLayout->addWidget(new QLabel(
+            QStringLiteral("未找到 TechArcGauge（请确认主窗口已初始化）"),
+            m_arcGaugeListHost));
+        return;
+    }
+
+    const QString lineEditStyle =
+        QStringLiteral("background-color: #002233; color: #ffffff; border: 1px solid #00c8ff; border-radius: 3px;");
+
+    for (TechArcGauge *gauge : gauges) {
+        if (!gauge || gauge->objectName().isEmpty()) {
+            continue;
+        }
+
+        const QString name = gauge->objectName();
+        QString label = gauge->labelText().trimmed();
+        const QString secondLabel = gauge->secondLabelText().trimmed();
+        if (!secondLabel.isEmpty()) {
+            label = label.isEmpty()
+                ? secondLabel
+                : QStringLiteral("%1 / %2").arg(label, secondLabel);
+        }
+        if (label.isEmpty()) {
+            label = name;
+        }
+
+        QWidget *rowWidget = new QWidget(m_arcGaugeListHost);
+        QHBoxLayout *row = new QHBoxLayout(rowWidget);
+        row->setContentsMargins(0, 0, 0, 0);
+
+        QCheckBox *visibleCb = new QCheckBox(QStringLiteral("显示"), rowWidget);
+        visibleCb->setFixedWidth(56);
+
+        QLabel *lbl = new QLabel(QStringLiteral("%1 [%2]:").arg(label, name), rowWidget);
+        lbl->setFixedWidth(260);
+
+        QLineEdit *minEdit = new QLineEdit(rowWidget);
+        minEdit->setPlaceholderText(QStringLiteral("最小值"));
+        minEdit->setFixedWidth(72);
+        minEdit->setStyleSheet(lineEditStyle);
+        minEdit->installEventFilter(this);
+
+        QLineEdit *maxEdit = new QLineEdit(rowWidget);
+        maxEdit->setPlaceholderText(QStringLiteral("最大值"));
+        maxEdit->setFixedWidth(72);
+        maxEdit->setStyleSheet(lineEditStyle);
+        maxEdit->installEventFilter(this);
+
+        row->addWidget(visibleCb);
+        row->addWidget(lbl);
+        row->addWidget(new QLabel(QStringLiteral("Min:"), rowWidget));
+        row->addWidget(minEdit);
+        row->addWidget(new QLabel(QStringLiteral("Max:"), rowWidget));
+        row->addWidget(maxEdit);
+        row->addStretch();
+        m_arcGaugeListLayout->addWidget(rowWidget);
+
+        m_arcGaugeEdits[name] = {visibleCb, minEdit, maxEdit};
+    }
 }
 
 namespace {
@@ -1546,8 +1580,10 @@ void FeatureSwitchWidget::refreshButtonVisibilityList()
 void FeatureSwitchWidget::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
+    refreshArcGaugeList();
     refreshButtonVisibilityList();
     loadButtonVisibilityState();
+    loadSliderLimitState();
     loadTechSliderEditState();
 }
 
@@ -1831,10 +1867,6 @@ void FeatureSwitchWidget::savePollingState()
 void FeatureSwitchWidget::loadSliderLimitState()
 {
     const QMap<QString, QPair<double, double>> defaultRanges = {
-        {"robot_ArcGauge_J1Angle", qMakePair(-170.0, 170.0)},
-        {"robot_ArcGauge_J2Height", qMakePair(-850.0, 1150.0)},
-        {"robot_ArcGauge_J3Length", qMakePair(0.0, 1600.0)},
-        {"robot_ArcGauge_J4Angle", qMakePair(-180.0, 180.0)},
         {"robot_ArcGauge_SixAxis1", qMakePair(-15.0, 15.0)},
         {"robot_ArcGauge_SixAxis2", qMakePair(-15.0, 15.0)},
         {"robot_ArcGauge_SixAxis3", qMakePair(-12.0, 12.0)},
@@ -1846,6 +1878,7 @@ void FeatureSwitchWidget::loadSliderLimitState()
         {"weight_lock_limit", qMakePair(0.0, 400.0)}
     };
 
+    MainWindow *mainWindow = qobject_cast<MainWindow*>(parent());
     QSettings settings("config.ini", QSettings::IniFormat);
     settings.beginGroup("SliderLabelLimits");
 
@@ -1855,7 +1888,12 @@ void FeatureSwitchWidget::loadSliderLimitState()
         }
         const QString keyMin = QString("%1_min").arg(key);
         const QString keyMax = QString("%1_max").arg(key);
-        const auto range = defaultRanges.value(key, qMakePair(0.0, 100.0));
+        QPair<double, double> range = defaultRanges.value(key, qMakePair(0.0, 100.0));
+        if (!defaultRanges.contains(key)) {
+            if (TechArcGauge *gauge = mainWindow ? mainWindow->findChild<TechArcGauge*>(key) : nullptr) {
+                range = qMakePair(gauge->minimum(), gauge->maximum());
+            }
+        }
         const QVariant minVar = settings.value(keyMin);
         const QVariant maxVar = settings.value(keyMax);
         const double minVal = minVar.isValid() ? minVar.toDouble() : range.first;
@@ -1936,6 +1974,7 @@ void FeatureSwitchWidget::onSave()
 void FeatureSwitchWidget::onReload()
 {
     FeatureSwitchManager::instance()->reload();
+    refreshArcGaugeList();
     refreshButtonVisibilityList();
     loadCurrentState();
 }

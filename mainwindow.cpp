@@ -334,33 +334,10 @@ QList<MainWindow::ModbusRegisterSpec> makeSpecList(std::initializer_list<MainWin
 const QMap<QString, DefaultModbusBinding> &knownButtonModbusBindings()
 {
     static const QMap<QString, DefaultModbusBinding> bindings = {
-        {QStringLiteral("TBtn_Interlocking"), {
-            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("8192"), QString(), QStringLiteral("1"), QStringLiteral("0"))}),
-            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("8192"), QString(), QStringLiteral("1"), QStringLiteral("0"))}),
-            true}},
         {QStringLiteral("TBtn_ControlMode"), {
             makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("100"), QString(), QStringLiteral("1"), QStringLiteral("2"))}),
             makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("500"), QString(), QStringLiteral("1"), QStringLiteral("2"))}),
             true}},
-        {QStringLiteral("techBtn_AGV_OA"), {
-            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("50"), QStringLiteral("13"), QStringLiteral("0"), QStringLiteral("1"))}),
-            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("0"), QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("0"))}),
-            true}},
-        {QStringLiteral("techBtn_AGV_Park"), {
-            makeSpecList({
-                makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("51"), QStringLiteral("3"), QStringLiteral("1"), QStringLiteral("0")),
-                makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("51"), QStringLiteral("4"), QStringLiteral("0"), QStringLiteral("1"))
-            }),
-            makeSpecList({
-                makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("0"), QStringLiteral("3"), QStringLiteral("1"), QStringLiteral("0")),
-                makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("0"), QStringLiteral("4"), QStringLiteral("0"), QStringLiteral("1")),
-                makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("5014"), QString(), QStringLiteral("驻车长度参数"))
-            }),
-            true}},
-        {QStringLiteral("btn_ForceControl"), {
-            {},
-            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("400"), QString(), QStringLiteral("1"), QStringLiteral("0"))}),
-            false}},
         {QStringLiteral("techBtn_resetSixAxies"), {
             makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("615"), QStringLiteral("1"), QStringLiteral("1"))}),
             makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("615"), QStringLiteral("1"), QStringLiteral("1"))}),
@@ -372,14 +349,6 @@ const QMap<QString, DefaultModbusBinding> &knownButtonModbusBindings()
         {QStringLiteral("techBtn_spare_2"), {
             {},
             {},
-            false}},
-        {QStringLiteral("Btn_bigForceControl"), {
-            {},
-            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("404"), QString(), QStringLiteral("0"))}),
-            false}},
-        {QStringLiteral("Btn_smallForceControl"), {
-            {},
-            makeSpecList({makeModbusSpec(QStringLiteral("主控"), QStringLiteral("404"), QString(), QStringLiteral("1"))}),
             false}},
         {QStringLiteral("btnFrontBack"), {
             makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("155"), QString(), QStringLiteral("0"), QStringLiteral("1"), QStringLiteral("2"))}),
@@ -415,6 +384,50 @@ const QMap<QString, DefaultModbusBinding> &knownButtonModbusBindings()
                 makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("290"), QString(), QStringLiteral("1")),
                 makeModbusSpec(QStringLiteral("主控"), QStringLiteral("403"), QString(), QStringLiteral("0"))
             }),
+            false}},
+        {QStringLiteral("techBtn_Craft_Plan_1"), {
+            {},
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("5004"), QString(), QStringLiteral("1"))}),
+            false}},
+        {QStringLiteral("techBtn_Craft_Plan_2"), {
+            {},
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("5004"), QString(), QStringLiteral("2"))}),
+            false}},
+        {QStringLiteral("techBtn_Craft_Plan_3"), {
+            {},
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("5004"), QString(), QStringLiteral("3"))}),
+            false}},
+        {QStringLiteral("techBtn_Craft_Plan_4"), {
+            {},
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("5004"), QString(), QStringLiteral("4"))}),
+            false}},
+        {QStringLiteral("techBtn_Craft_Plan_5"), {
+            {},
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("5004"), QString(), QStringLiteral("5"))}),
+            false}},
+        {QStringLiteral("techBtn_Craft_Plan_6"), {
+            {},
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("5004"), QString(), QStringLiteral("6"))}),
+            false}},
+        {QStringLiteral("techBtn_Craft_Plan_7"), {
+            {},
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("5004"), QString(), QStringLiteral("7"))}),
+            false}},
+        {QStringLiteral("techBtn_Craft_Plan_8"), {
+            {},
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("5004"), QString(), QStringLiteral("8"))}),
+            false}},
+        {QStringLiteral("techBtn_Craft_Plan_9"), {
+            {},
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("5004"), QString(), QStringLiteral("9"))}),
+            false}},
+        {QStringLiteral("techBtn_Craft_SavePlan"), {
+            {},
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("451"), QStringLiteral("1"), QStringLiteral("1"))}),
+            false}},
+        {QStringLiteral("techBtn_Craft_ExecutePlan"), {
+            {},
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("451"), QStringLiteral("0"), QStringLiteral("1"))}),
             false}},
     };
     return bindings;
@@ -2102,6 +2115,168 @@ void MainWindow::updateRobotTotalPower(quint16 powerValue)
     QMetaObject::invokeMethod(root, "appendSample", Q_ARG(QVariant, numericPower));
 }
 
+void MainWindow::updateTightenStripTorque(QQuickWidget *torqueQml, float torqueValue)
+{
+    if (!(torqueQml && torqueQml->rootObject())) {
+        return;
+    }
+
+    QQuickItem *root = torqueQml->rootObject();
+    const qreal numericTorque = static_cast<qreal>(qMax(0.0f, torqueValue));
+    root->setProperty("currentPower", numericTorque);
+    QMetaObject::invokeMethod(root, "appendSample", Q_ARG(QVariant, numericTorque));
+}
+
+void MainWindow::initTightenPowerStrips()
+{
+    struct StripHostConfig {
+        const char *objectName;
+        TightenPowerStripUi *ui;
+        int axisIndex;
+    };
+
+    const StripHostConfig configs[] = {
+        {"widget_TightenPowerStrip_1", &m_tightenStrip1, 1},
+        {"widget_TightenPowerStrip_2", &m_tightenStrip2, 2},
+    };
+
+    auto initSidePanel = [](QWidget *widget, const QString &title, QLabel *&valueLabel) {
+        if (!widget) {
+            return;
+        }
+
+        widget->setStyleSheet(QStringLiteral(
+            "background: transparent;"
+            "border: none;"));
+
+        if (QLayout *innerOld = widget->layout()) {
+            QLayoutItem *item = nullptr;
+            while ((item = innerOld->takeAt(0)) != nullptr) {
+                if (item->widget()) {
+                    item->widget()->deleteLater();
+                }
+                delete item;
+            }
+            delete innerOld;
+        }
+
+        auto *layout = new QVBoxLayout(widget);
+        layout->setContentsMargins(2, 2, 2, 2);
+        layout->setSpacing(2);
+
+        auto *titleLabel = new QLabel(title, widget);
+        titleLabel->setAlignment(Qt::AlignHCenter | Qt::AlignBottom);
+        titleLabel->setStyleSheet(QStringLiteral(
+            "color: #A8DAFF;"
+            "font: 700 12px 'Noto Sans CJK SC';"
+            "border: none;"
+            "background: transparent;"));
+
+        valueLabel = new QLabel(QStringLiteral("0.00"), widget);
+        valueLabel->setAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
+        valueLabel->setStyleSheet(QStringLiteral(
+            "color: #EAF7FF;"
+            "font: 700 22px 'Noto Sans CJK SC';"
+            "border: none;"
+            "background: transparent;"));
+
+        layout->addWidget(titleLabel, 0);
+        layout->addWidget(valueLabel, 1);
+    };
+
+    for (const StripHostConfig &cfg : configs) {
+        QWidget *host = findChild<QWidget*>(QString::fromLatin1(cfg.objectName));
+        if (!host) {
+            qCWarning(lcMainWindow) << "未找到" << cfg.objectName << "，跳过拧紧功率条初始化";
+            continue;
+        }
+
+        TightenPowerStripUi *ui = cfg.ui;
+        ui->host = host;
+
+        const QString axisPrefix = QStringLiteral("拧紧轴%1").arg(cfg.axisIndex);
+
+        if (QLayout *oldLayout = host->layout()) {
+            QLayoutItem *item = nullptr;
+            while ((item = oldLayout->takeAt(0)) != nullptr) {
+                if (item->widget()) {
+                    item->widget()->deleteLater();
+                }
+                delete item;
+            }
+            delete oldLayout;
+        }
+
+        host->setStyleSheet(QStringLiteral(
+            "background-color: #1A5FB4;"
+            "border: 1px solid #4FAFE8;"
+            "border-radius: 14px;"));
+
+        auto *anglePanel = new QWidget(host);
+        anglePanel->setFixedWidth(120);
+        anglePanel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+
+        ui->torqueQml = new QQuickWidget(host);
+        ui->torqueQml->setMinimumWidth(200);
+        ui->torqueQml->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        ui->torqueQml->setResizeMode(QQuickWidget::SizeRootObjectToView);
+        applyTransparentQuickWidgetBackground(ui->torqueQml);
+        connect(ui->torqueQml, &QQuickWidget::statusChanged, this,
+                [ui](QQuickWidget::Status status) {
+                    if (status == QQuickWidget::Error && ui->torqueQml) {
+                        const auto errs = ui->torqueQml->errors();
+                        for (const auto &err : errs) {
+                            qWarning() << "TightenTorque QML error:" << err.toString();
+                        }
+                    }
+                }, Qt::UniqueConnection);
+        ui->torqueQml->setSource(QUrl(QStringLiteral("qrc:/RobotTotalPowerCard.qml")));
+
+        if (QQuickItem *root = ui->torqueQml->rootObject()) {
+            root->setProperty("title", axisPrefix + QStringLiteral("实时扭矩"));
+            root->setProperty("unit", QStringLiteral("N/m"));
+            root->setProperty("valueDecimals", 2);
+            root->setProperty("currentPower", 0.0);
+            root->setProperty("showCardBackground", false);
+        }
+
+        auto *revolutionPanel = new QWidget(host);
+        revolutionPanel->setFixedWidth(120);
+        revolutionPanel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+
+        initSidePanel(anglePanel, axisPrefix + QStringLiteral("实时角度"), ui->angleValueLabel);
+        initSidePanel(revolutionPanel, axisPrefix + QStringLiteral("实际圈数"), ui->revolutionValueLabel);
+
+        auto *row = new QHBoxLayout(host);
+        row->setContentsMargins(4, 6, 4, 6);
+        row->setSpacing(4);
+        row->addWidget(anglePanel, 0);
+
+        QWidget *sepLeft = new QWidget(host);
+        sepLeft->setFixedWidth(1);
+        sepLeft->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+        sepLeft->setStyleSheet(QStringLiteral("background-color: #2A9FE7AA; border: none;"));
+        row->addWidget(sepLeft, 0);
+
+        row->addWidget(ui->torqueQml, 1);
+
+        QWidget *sepRight = new QWidget(host);
+        sepRight->setFixedWidth(1);
+        sepRight->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+        sepRight->setStyleSheet(QStringLiteral("background-color: #2A9FE7AA; border: none;"));
+        row->addWidget(sepRight, 0);
+
+        row->addWidget(revolutionPanel, 0);
+
+        if (ui->angleValueLabel) {
+            ui->angleValueLabel->setText(QStringLiteral("0.00°"));
+        }
+        if (ui->revolutionValueLabel) {
+            ui->revolutionValueLabel->setText(QStringLiteral("0.00圈"));
+        }
+    }
+}
+
 void MainWindow::initInclinometerCards()
 {
     m_inclinometerXCard = findChild<QWidget*>("quickWidget_Inclinometer_X");
@@ -2317,10 +2492,10 @@ void MainWindow::initSliderEditUI()
                 this, [this](double /*oldValue*/, double newValue) {
                     const double speedPercent = qBound(0.0, newValue, 100.0);
                     const int speedValue = qBound(0, static_cast<int>(qRound(speedPercent)), 100);
-                    // AGV 501 为机器人全局速度(0-100%)
-                    writeToAGVDevice(501, speedValue);
+                    // AGV 10000 为机器人全局速度写入(0-100%)
+                    writeToAGVDevice(10000, speedValue);
 
-                    qCDebug(lcMainWindow) << "RobotSpeed(%)直写AGV地址501, 值:" << speedValue;
+                    qCDebug(lcMainWindow) << "RobotSpeed(%)直写AGV地址10000, 值:" << speedValue;
                 });
     } else {
         qWarning() << "未找到控件: TechSliderEdit_Robot_RobotSpeed";
@@ -4228,7 +4403,7 @@ void MainWindow::onModbusConnected()
 
     const bool startupFloatReadingEnabled = isFeatureEnabled("modbus_main", "modbus_main.float_reading");
     if (startupFloatReadingEnabled) {
-        // 延后批量浮点轮询，优先保障开机模式位读取（AGV501/502/126）先完成，避免启动阶段请求拥塞。
+        // 延后批量浮点轮询，优先保障开机模式位读取（AGV501/502/10001/126）先完成，避免启动阶段请求拥塞。
         QTimer::singleShot(2500, this, [this]() {
             if (MainDeviceModbusApi::isReady(m_modbusManager)) {
                 setupModbusFloatReading();
@@ -4243,6 +4418,7 @@ void MainWindow::onModbusConnected()
         }
         if (m_agvModbusManager && m_agvModbusManager->isConnected()) {
             m_agvModbusManager->readMultipleRegisters(501, 2);
+            m_agvModbusManager->readMultipleRegisters(10001, 1);
         }
     };
 
@@ -4454,6 +4630,8 @@ static QMap<int, quint16> g_sixAxisRegisterCache;
 /** Main 页面状态仪表位置 350~393、速度 394~437：来自 AGV Modbus，每4个寄存器拼double。 */
 static QMap<int, quint16> g_mainStatusRegisterCache;
 static QMap<int, quint16> g_mainStatusSpeedRegisterCache;
+/** 拧紧功率条 550~561：AGV 每2个寄存器拼一个 float */
+static QMap<int, quint16> g_tightenStripRegisterCache;
 
 void MainWindow::updateSliderLabelValue(const QString& labelName, float value)
 {
@@ -4547,6 +4725,65 @@ void MainWindow::refreshSixAxisDisplaysFromAgvRegisters(int address)
             axisValue *= 1000.0f;
         }
         updateSliderLabelValue(gaugeName, axisValue);
+    }
+}
+
+void MainWindow::refreshTightenPowerStripFromAgvRegisters(int address)
+{
+    if (address < 550 || address > 561) {
+        return;
+    }
+
+    enum class TightenStripField {
+        Torque,
+        Angle,
+        Revolution
+    };
+
+    static const struct {
+        int highAddr;
+        int lowAddr;
+        TightenPowerStripUi *ui;
+        TightenStripField field;
+    } stripRegs[] = {
+        {550, 551, &m_tightenStrip1, TightenStripField::Torque},
+        {552, 553, &m_tightenStrip1, TightenStripField::Angle},
+        {554, 555, &m_tightenStrip1, TightenStripField::Revolution},
+        {556, 557, &m_tightenStrip2, TightenStripField::Torque},
+        {558, 559, &m_tightenStrip2, TightenStripField::Angle},
+        {560, 561, &m_tightenStrip2, TightenStripField::Revolution},
+    };
+
+    for (const auto &item : stripRegs) {
+        if (address != item.highAddr && address != item.lowAddr) {
+            continue;
+        }
+        if (!g_tightenStripRegisterCache.contains(item.highAddr)
+            || !g_tightenStripRegisterCache.contains(item.lowAddr)) {
+            continue;
+        }
+
+        const float value = registersToFloatCDAB(
+            g_tightenStripRegisterCache[item.highAddr],
+            g_tightenStripRegisterCache[item.lowAddr]);
+
+        switch (item.field) {
+        case TightenStripField::Torque:
+            updateTightenStripTorque(item.ui->torqueQml, value);
+            break;
+        case TightenStripField::Angle:
+            if (item.ui->angleValueLabel) {
+                item.ui->angleValueLabel->setText(
+                    QString::number(value, 'f', 2) + QStringLiteral("°"));
+            }
+            break;
+        case TightenStripField::Revolution:
+            if (item.ui->revolutionValueLabel) {
+                item.ui->revolutionValueLabel->setText(
+                    QString::number(value, 'f', 2) + QStringLiteral("圈"));
+            }
+            break;
+        }
     }
 }
 
@@ -5062,7 +5299,7 @@ void MainWindow::readMainControlSyncRegisters()
         return;
     }
 
-    // 控制同步组（默认 125~130）：运动模式；机器人速度由 AGV 501 同步；点动/步进模式由 AGV 502 同步。
+    // 控制同步组（默认 125~130）：运动模式；机器人速度由 AGV 10001 同步；点动/步进模式由 AGV 502 同步。
     MainDeviceModbusApi::readHoldingRegisters(m_modbusManager,
                                               m_mainControlSyncStart,
                                               m_mainControlSyncCount);
@@ -5370,8 +5607,14 @@ void MainWindow::setupAGVModbus()
                     refreshMainStatusSpeedFromAgvRegisters(address);
                 }
 
-                // 机器人全局速度：AGV 501（0-100%）
-                if (m_uiStateSyncEnabled && address == 501) {
+                // 拧紧功率条 550~561：AGV 每2个寄存器拼一个 float。
+                if (address >= 550 && address <= 561) {
+                    g_tightenStripRegisterCache[address] = value;
+                    refreshTightenPowerStripFromAgvRegisters(address);
+                }
+
+                // 机器人全局速度回读：AGV 10001（0-100%）
+                if (m_uiStateSyncEnabled && address == 10001) {
                     if (TechSliderEdit *robotSpeedSlider = findChild<TechSliderEdit*>("TechSliderEdit_Robot_RobotSpeed")) {
                         const QSignalBlocker blocker(robotSpeedSlider);
                         const double clamped = qBound(robotSpeedSlider->minimum(), static_cast<double>(value), robotSpeedSlider->maximum());
@@ -5727,10 +5970,12 @@ void MainWindow::onAGVModbusConnected()
             m_agvModbusManager->readMultipleRegisters(302, 1);
             m_agvModbusManager->readMultipleRegisters(350, 88);
             m_agvModbusManager->readMultipleRegisters(501, 2);
+            m_agvModbusManager->readMultipleRegisters(10001, 1);
             m_agvModbusManager->readMultipleRegisters(600, 2);
             m_agvModbusManager->readMultipleRegisters(613, 3);
             m_agvModbusManager->readMultipleRegisters(451, 1);
             m_agvModbusManager->readMultipleRegisters(5004, 1);
+            m_agvModbusManager->readMultipleRegisters(550, 12);
         });
     }
 }

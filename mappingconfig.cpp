@@ -18,87 +18,50 @@ MappingConfig* MappingConfig::instance()
 void MappingConfig::initDefaultMappings()
 {
     // ==================== 控件名称映射 ====================
-    // TechSliderEdit 控件
-    m_controlNameMap["TechSliderEdit_VeSupSec_Roll_1"] = "回转速度";
-    m_controlNameMap["TechSliderEdit_VeSupSec_Roll_2"] = "回转升降模块";
-    m_controlNameMap["TechSliderEdit_VeSupSec_Angle"] = "角度设置";
-    m_controlNameMap["TechSliderEdit_VeSupSec_Height"] = "高度控制";
-    m_controlNameMap["TechSliderEdit_VeSupSec_LiftSpeed"] = "升降速度";
+    // 当前 624 主导航与页面切换
+    m_controlNameMap["TBtn_PageNavMenu"] = "系统管理菜单";
+    m_controlNameMap["TBtn_DeviceControlMenu"] = "设备控制菜单";
+    m_controlNameMap["TBtn_ControlModeMenu"] = "控制模式菜单";
+    m_controlNameMap["TBtn_PermissionPage"] = "权限页面";
+    m_controlNameMap["TBtn_HistoryRecord"] = "操作记录";
+    m_controlNameMap["TBtn_CraftPage"] = "工艺管理";
+    m_controlNameMap["TBtn_FixtureControl"] = "夹具控制";
+    m_controlNameMap["TBtn_TightenControl"] = "拧紧控制";
+    m_controlNameMap["TBtn_ChassisControl"] = "底盘控制";
+    m_controlNameMap["TBtn_SixAxies"] = "六自由度";
+    m_controlNameMap["TBtn_Stepmove"] = "步进/点动";
+    m_controlNameMap["TBtn_ControlMode"] = "示教/遥控控制模式";
+    m_controlNameMap["TBtn_MoveMode"] = "坐标/关节模式";
+    m_controlNameMap["TBtn_RemoveWarning"] = "消除报警";
 
-    // 页面2的滑块（如果有）
-    m_controlNameMap["TechSliderEdit_HoSupSec_MotionSpeed"] = "运动速度";
-    m_controlNameMap["TechSliderEdit_HoSupSec_Extend"] = "伸缩长度";
-    m_controlNameMap["TechSliderEdit_HoriSupSec_MoveSpeed"] = "伸缩臂运动速度";
-    m_controlNameMap["TechSliderEdit_HoriSupSec_RotationSpeed"] = "伸缩臂回转速度";
-    m_controlNameMap["TechSliderEdit_EOAT_RotationSpeed"] = "末端执行器旋转速度";
+    // 当前 624 滑块输入
+    m_controlNameMap["TechSliderEdit_Robot_RobotSpeed"] = "机器人全局速度";
+    m_controlNameMap["SEdit_AGV_MoveSpeed"] = "全向平台速度";
+    m_controlNameMap["SEdit_AGV_Angle"] = "全向平台角度";
 
-    // TechPushButton 控件
-    m_controlNameMap["Btn_Enable_LiftRolladjustment"] = "升降回转启用";
-    m_controlNameMap["Btn_SetFoot"] = "支腿控制";
-    m_controlNameMap["Btn_Test"] = "测试按钮";
+    // 当前 624 功能按钮
+    m_controlNameMap["techBtn_spare_1"] = "备用按钮1";
+    m_controlNameMap["techBtn_spare_2"] = "备用按钮2";
+    m_controlNameMap["techBtn_resetSixAxies"] = "六自由度复位";
+    m_controlNameMap["steeringModeSelector"] = "转向模式选择器";
 
-    // QToolButton 控件
-    m_controlNameMap["TBtn_VeSupSec_Rise"] = "垂直支撑上升";
-    m_controlNameMap["TBtn_VeSupSec_Lower"] = "垂直支撑下降";
-    m_controlNameMap["TBtn_UPLeft"] = "左上移动";
-    m_controlNameMap["TBtn_UPRight"] = "右上移动";
+    for (int i = 1; i <= 9; ++i) {
+        m_controlNameMap[QString("techBtn_Craft_Plan_%1").arg(i)] =
+            QString("工艺方案%1").arg(i);
+    }
+    m_controlNameMap["techBtn_Craft_SavePlan"] = "保存工艺方案";
+    m_controlNameMap["techBtn_Craft_ExecutePlan"] = "执行工艺方案";
 
-    // EOAT 控制按钮
-    m_controlNameMap["TBtn_EOAT_Grip"] = "末端夹紧";
-    m_controlNameMap["TBtn_EOAT_Release"] = "末端释放";
-
-        // ==================== 常用按钮/控件映射补充（避免显示英文对象名） ====================
-        m_controlNameMap["TBtn_craft"] = "工艺切换按钮";
-        m_controlNameMap["TBtn_CraftPage"] = "工艺管理按钮";
-        m_controlNameMap["TBtn_RemoveWarning"] = "消除报警按钮";
-        m_controlNameMap["TBtn_HistoryRecord"] = "历史记录按钮";
-        m_controlNameMap["TBtn_PermissionPage"] = "权限页面按钮";
-        m_controlNameMap["TBtn_Stepmove"] = "步进模式按钮";
-        m_controlNameMap["TBtn_ControlMode"] = "控制模式按钮";
-        m_controlNameMap["TBtn_FixtureControl"] = "夹具控制按钮";
-        m_controlNameMap["TBtn_TightenControl"] = "拧紧控制按钮";
-        m_controlNameMap["TBtn_ChassisControl"] = "底盘控制按钮";
-
-        // StepMove 控件名称映射
-        m_controlNameMap["StepMove_悬臂组件(J1)"] = "悬臂组件";
-        m_controlNameMap["StepMove_升降组件(J2)"] = "升降组件";
-        m_controlNameMap["StepMove_伸缩臂(J3)"] = "伸缩臂";
-        m_controlNameMap["StepMove_柔顺组件(J4)"] = "柔顺组件";
-
-        // 主导航与切换按钮
-        m_controlNameMap["Btn_SwitchHorizontalSupport"] = "切换到水平支撑";
-        m_controlNameMap["Btn_SwitchVerticalSupport"] = "切换到回转升降";
-        m_controlNameMap["Btn_SwitchAGV"] = "切换到AGV页面";
-        m_controlNameMap["Btn_SwitchEOAT"] = "切换到末端执行器";
-
-        // 回转升降与 EOAT 操作按钮
-        m_controlNameMap["TBtn_VeSupSec_Rise"] = "回转升降上升按钮";
-        m_controlNameMap["TBtn_VeSupSec_Drop"] = "回转升降下降按钮";
-        m_controlNameMap["TBtn_VeSupSec_RotLeft"] = "回转左转按钮";
-        m_controlNameMap["TBtn_VeSupSec_RotRight"] = "回转右转按钮";
-
-        m_controlNameMap["Btn_VeSupSec_GoHighest"] = "回转升降到最高点按钮";
-        m_controlNameMap["Btn_VeSupSec_GoLowest"] = "回转升降到最低点按钮";
-        m_controlNameMap["Btn_VeSupSec_GoCenter"] = "回转升降回到中点按钮";
-
-        // AGV 相关
-        m_controlNameMap["TBtn_AGV_Forward"] = "AGV 前进按钮";
-        m_controlNameMap["TBtn_AGV_Backward"] = "AGV 后退按钮";
-        m_controlNameMap["techBtn_AGV_OA"] = "AGV OA 按钮";
-        m_controlNameMap["techBtn_AGV_驻车"] = "AGV 驻车按钮";
-
-        // 力控相关
-        m_controlNameMap["btn_ForceClear"] = "力控清除按钮";
-        m_controlNameMap["btn_ForceControl"] = "力控切换按钮";
-        m_controlNameMap["Btn_bigForceControl"] = "大力控按钮";
-        m_controlNameMap["Btn_smallForceControl"] = "小力控按钮";
-
-        // 其他常见 pushButton
-        m_controlNameMap["pushButton_5"] = "自定义按钮5";
-        m_controlNameMap["pushButton_6"] = "自定义按钮6";
-    // AGV 控制按钮
-    m_controlNameMap["TBtn_AGV_Forward"] = "AGV前进";
-    m_controlNameMap["TBtn_AGV_Backward"] = "AGV后退";
+    // 步进目标选择
+    m_controlNameMap["btnStepTargetAxis1"] = "步进目标 J1";
+    m_controlNameMap["btnStepTargetAxis2"] = "步进目标 J2";
+    m_controlNameMap["btnStepTargetAxis3"] = "步进目标 J3";
+    m_controlNameMap["btnStepTargetAxis4"] = "步进目标 J4";
+    m_controlNameMap["btnStepTargetAgv"] = "步进目标 AGV";
+    for (int i = 1; i <= 7; ++i) {
+        m_controlNameMap[QString("btnStepTargetSixAxis%1").arg(i)] =
+            QString("六自由度步进目标 %1").arg(i);
+    }
 
     // ==================== 操作类型映射 ====================
     m_operationMap["valueChanged"] = "值发生改变";

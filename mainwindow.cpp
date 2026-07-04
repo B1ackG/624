@@ -3964,6 +3964,10 @@ void MainWindow::handleTightenExternalKey(int keyNumber, bool pressed)
 
 void MainWindow::handleChassisExternalKey(int keyNumber, bool pressed)
 {
+    if (blockRemoteControlWriteOrShowToast()) {
+        return;
+    }
+
     maybeShowZeroSpeedHintForHomePageExternalKey(keyNumber, pressed);
     if (keyNumber == 1) {
         handleAGVKeyAction(keyNumber, pressed);
@@ -6613,6 +6617,20 @@ void MainWindow::performStartupWrites()
     }
 }
 
+bool MainWindow::isRemoteControlWriteGated() const
+{
+    return m_controlMode == WIRELESS_MODE;
+}
+
+bool MainWindow::blockRemoteControlWriteOrShowToast()
+{
+    if (!isRemoteControlWriteGated()) {
+        return false;
+    }
+    showWirelessModeWarningDialog();
+    return true;
+}
+
 // 修改 writeToAGVDevice 函数以支持负数（如果需要）
 /**
  * @brief 向 AGV 设备写入单个寄存器（支持负值转换）
@@ -6622,6 +6640,8 @@ void MainWindow::performStartupWrites()
  */
 void MainWindow::writeToAGVDevice(int address, int value, bool bypassWirelessWarning)
 {
+    Q_UNUSED(bypassWirelessWarning);
+
     if (!m_agvModbusManager || !m_agvModbusManager->isConnected()) {
         if (!m_agvDisconnectedWarnedAddresses.contains(address)) {
             qWarning() << "AGV Modbus未连接，无法写入地址" << address;
@@ -6631,11 +6651,6 @@ void MainWindow::writeToAGVDevice(int address, int value, bool bypassWirelessWar
     }
 
     m_agvDisconnectedWarnedAddresses.remove(address);
-
-    if (!bypassWirelessWarning && m_controlMode == WIRELESS_MODE) {
-        showWirelessModeWarningDialog();
-        return;
-    }
 
     if (isFeatureEnabled("modbus_agv", "modbus_agv.write_logs")) {
         qCDebug(lcMainWindow) << "[AGV] 写入地址:" << address << "值:" << value;
@@ -6673,11 +6688,6 @@ bool MainWindow::writeAGVRegisterBits(int address,
 
     if (bitUpdates.isEmpty()) {
         qWarning() << "[AGV按位写入] 未提供任何位更新，已拒绝写入";
-        return false;
-    }
-
-    if (m_controlMode == WIRELESS_MODE) {
-        showWirelessModeWarningDialog();
         return false;
     }
 
@@ -7417,6 +7427,10 @@ void MainWindow::onAGVMoveSpeedChanged(double value)
 // AGV转向角度变化槽函数
 void MainWindow::onAGVAngleChanged(double value)
 {
+    if (blockRemoteControlWriteOrShowToast()) {
+        return;
+    }
+
     const qint16 signedValue = static_cast<qint16>(qBound(-25, static_cast<int>(qRound(value)), 25));
     const quint16 rawUintValue = static_cast<quint16>(signedValue);
 
@@ -7589,6 +7603,14 @@ void MainWindow::onSteeringModeChanged(SteeringMode mode, int modbusValue)
     const QString interlockHint = robotInterlockHintMessage();
     if (!interlockHint.isEmpty()) {
         showRobotOperationHintDialog(interlockHint);
+        if (m_steeringModeSelector) {
+            const QSignalBlocker blocker(m_steeringModeSelector);
+            m_steeringModeSelector->setCurrentMode(m_lastSteeringMode);
+        }
+        return;
+    }
+
+    if (blockRemoteControlWriteOrShowToast()) {
         if (m_steeringModeSelector) {
             const QSignalBlocker blocker(m_steeringModeSelector);
             m_steeringModeSelector->setCurrentMode(m_lastSteeringMode);
@@ -11021,11 +11043,6 @@ bool MainWindow::sendRemoveWarningModbusWrites()
     }
 
     m_agvDisconnectedWarnedAddresses.remove(290);
-
-    if (m_controlMode == WIRELESS_MODE) {
-        showWirelessModeWarningDialog();
-        return false;
-    }
 
     const bool ok = m_agvModbusManager->writeSingleRegister(290, 1);
     if (ok) {

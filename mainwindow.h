@@ -250,6 +250,10 @@ public:
     /** @brief 遥控器控制互锁 Toast（无线模式下 AGV 写入前提示） */
     void showWirelessModeWarningDialog();
     void hideWirelessModeWarningDialog();
+    /** @brief 当前是否处于需门禁的遥控器控制模式 */
+    bool isRemoteControlWriteGated() const;
+    /** @brief 遥控器模式下拦截写入并弹出互锁 Toast；返回 true 表示已拦截 */
+    bool blockRemoteControlWriteOrShowToast();
 
     // 提示信息系统
     /** @brief 更新提示内容标签 */

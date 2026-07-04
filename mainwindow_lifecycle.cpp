@@ -238,6 +238,11 @@ void MainWindow::syncActiveUserPopups()
     if (m_agvBatteryLow51Bit0Flag && !m_agvBatteryLowAcked) {
         showAgvBatteryLowDialog();
     }
+    if (m_robotPositiveLimit102Bit2Flag) {
+        showRobotLimitReachedDialog(true);
+    } else if (m_robotNegativeLimit102Bit3Flag) {
+        showRobotLimitReachedDialog(false);
+    }
 }
 
 void MainWindow::initializePageNames()

@@ -280,6 +280,9 @@ public:
      */
     void updateFromModbus(double value);  // 从Modbus更新值
 
+    /** @brief 由虚拟键盘确认输入；超出 LineEdit 写入范围时自动钳位到极限值 */
+    void applyVirtualKeyboardInput(const QString &text);
+
     /**
      * 使用示例:
      * @code
@@ -332,6 +335,8 @@ private:
     void setupPresetButtons(); // 新增：设置预设按钮样式
     double sliderToValue(int sliderVal) const;
     int valueToSlider(double value) const;
+    double clampLineEditInputValue(double value) const;
+    void commitLineEditInput(double rawValue);
     void applyTechStyle()
     {
         // 计算转换因子（用于支持小数）
@@ -469,6 +474,8 @@ private:
     double m_oldValue;  // 保存旧值
     double m_minimum;
     double m_maximum;
+    double m_lineEditInputMinimum;
+    double m_lineEditInputMaximum;
     double m_singleStep;
     int m_precision;
     QString m_suffix;

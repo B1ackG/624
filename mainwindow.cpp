@@ -1685,17 +1685,26 @@ void MainWindow::paintEvent(QPaintEvent *)
 // 修改事件过滤器(虚拟键盘)
 bool MainWindow::eventFilter(QObject *obj, QEvent *event)
 {
+    QLineEdit *lineEdit = qobject_cast<QLineEdit*>(obj);
+    const bool isMainWindowLineEdit = lineEdit && this->isAncestorOf(lineEdit);
+
+    if (isMainWindowLineEdit) {
+        switch (event->type()) {
+        case QEvent::KeyPress:
+        case QEvent::KeyRelease:
+        case QEvent::ShortcutOverride:
+        case QEvent::InputMethod:
+        case QEvent::ContextMenu:
+        case QEvent::Drop:
+            return true;
+        default:
+            break;
+        }
+    }
+
     // 处理LineEdit点击事件
     if (event->type() == QEvent::MouseButtonPress) {
-        QLineEdit *lineEdit = qobject_cast<QLineEdit*>(obj);
-        if (lineEdit && lineEdit->isEnabled() && this->isAncestorOf(lineEdit)) {
-            // // 检查是否为管理员页面的密码输入框
-            // if (lineEdit->objectName() == "passwordEdit") {
-            //     // 对于密码框，我们可能需要特殊处理
-            //     // 或者直接返回false让系统处理
-            //     return false;
-            // }
-
+        if (lineEdit && lineEdit->isEnabled() && isMainWindowLineEdit) {
             // 显示虚拟键盘
             if (m_virtualKeyboard) {
                 m_virtualKeyboard->setTargetLineEdit(lineEdit);
@@ -1737,6 +1746,10 @@ void MainWindow::applyLineEditStyles(const QList<QLineEdit*> &lineEdits)
                 "    background-color: #F8F9FA;"
                 "}"
                 );
+
+            edit->setReadOnly(true);
+            edit->setFocusPolicy(Qt::StrongFocus);
+            edit->setCursor(Qt::PointingHandCursor);
         } else {
             qCDebug(lcMainWindow) << "发现空的QLineEdit指针";
         }
@@ -5640,8 +5653,8 @@ void MainWindow::setupAGVModbus()
                     checkCraftExecuteCompletion(address, value);
                 }
 
-                // 六轴步进值 601：AGV 轮询回填 g_registerCache
-                if (address == 601) {
+                // 限位 Toast 轴号 200、六轴步进值 601：AGV 轮询回填 g_registerCache
+                if (address == 200 || address == 601) {
                     g_registerCache[address] = value;
                 }
 
@@ -5735,14 +5748,14 @@ void MainWindow::setupAGVModbus()
                     if (positiveLimitReached != m_robotPositiveLimit102Bit2Flag) {
                         m_robotPositiveLimit102Bit2Flag = positiveLimitReached;
                         if (positiveLimitReached) {
-                            showRobotLimitReachedDialog(QStringLiteral("正限位到达"));
+                            showRobotLimitReachedDialog(true);
                         }
                     }
 
                     if (negativeLimitReached != m_robotNegativeLimit102Bit3Flag) {
                         m_robotNegativeLimit102Bit3Flag = negativeLimitReached;
                         if (negativeLimitReached) {
-                            showRobotLimitReachedDialog(QStringLiteral("负限位到达"));
+                            showRobotLimitReachedDialog(false);
                         }
                     }
                 }
@@ -5967,6 +5980,7 @@ void MainWindow::onAGVModbusConnected()
             m_agvModbusManager->readMultipleRegisters(51, 1);
             m_agvModbusManager->readMultipleRegisters(153, 2);
             m_agvModbusManager->readMultipleRegisters(73, 12);
+            m_agvModbusManager->readMultipleRegisters(200, 1);
             m_agvModbusManager->readMultipleRegisters(302, 1);
             m_agvModbusManager->readMultipleRegisters(350, 88);
             m_agvModbusManager->readMultipleRegisters(501, 2);
@@ -9979,15 +9993,49 @@ void MainWindow::showRobotInterlockModalDialog(const QString &message)
     m_robotInterlockDialog->exec();
 }
 
-void MainWindow::showRobotLimitReachedDialog(const QString &message)
+QString MainWindow::robotLimitAxisLabel(int axisCode) const
 {
-    if (message == QStringLiteral("正限位到达")) {
-        m_robotLimitDialogTrigger = RobotLimitDialogTrigger::Positive;
-    } else if (message == QStringLiteral("负限位到达")) {
-        m_robotLimitDialogTrigger = RobotLimitDialogTrigger::Negative;
-    } else {
-        m_robotLimitDialogTrigger = RobotLimitDialogTrigger::None;
+    switch (axisCode) {
+    case 1:
+        return QStringLiteral("旋转龙门轴");
+    case 2:
+        return QStringLiteral("主导轨");
+    case 3:
+        return QStringLiteral("子导轨");
+    case 4:
+        return QStringLiteral("顶升1龙门");
+    case 5:
+        return QStringLiteral("顶升2龙门");
+    case 6:
+        return QStringLiteral("平台横移1");
+    case 7:
+        return QStringLiteral("平台横移2");
+    case 8:
+        return QStringLiteral("拧紧1X轴");
+    case 9:
+        return QStringLiteral("拧紧1Y轴");
+    case 10:
+        return QStringLiteral("拧紧2X轴");
+    case 11:
+        return QStringLiteral("拧紧2Y轴");
+    default:
+        return QStringLiteral("未知轴");
     }
+}
+
+QString MainWindow::robotLimitToastMessage(bool positiveLimit) const
+{
+    const int axisCode = static_cast<int>(g_registerCache.value(200, 0));
+    const QString limitDir = positiveLimit ? QStringLiteral("正") : QStringLiteral("负");
+    return QStringLiteral("%1到达%2限位").arg(robotLimitAxisLabel(axisCode), limitDir);
+}
+
+void MainWindow::showRobotLimitReachedDialog(bool positiveLimit)
+{
+    m_robotLimitDialogTrigger = positiveLimit ? RobotLimitDialogTrigger::Positive
+                                              : RobotLimitDialogTrigger::Negative;
+
+    const QString message = robotLimitToastMessage(positiveLimit);
 
     if (m_recorder) {
         OperationRecord record;
@@ -10005,9 +10053,31 @@ void MainWindow::showRobotLimitReachedDialog(const QString &message)
     showToast(message, ToastKind::Warning, 5000, [this]() {
         m_robotLimitToastWidget = nullptr;
         m_robotLimitDialogTrigger = RobotLimitDialogTrigger::None;
+    }, [this]() {
+        onRobotLimitToastConfirmClicked();
     });
     if (m_toasts.size() > toastCountBefore) {
         m_robotLimitToastWidget = m_toasts.last().widget;
+    }
+}
+
+void MainWindow::onRobotLimitToastConfirmClicked()
+{
+    const bool agvWriteOk = sendRemoveWarningModbusWrites();
+    if (agvWriteOk) {
+        showToast(QStringLiteral("复位成功"), ToastKind::Success);
+    }
+
+    if (m_recorder) {
+        OperationRecord record;
+        record.timestamp = QDateTime::currentDateTime();
+        record.pageName = QStringLiteral("提示系统");
+        record.controlName = QStringLiteral("主控限位提示");
+        record.controlType = QStringLiteral("提示窗口");
+        record.operation = QStringLiteral("用户确认");
+        record.oldValue = QString();
+        record.newValue = QStringLiteral("用户点击确认，已向AGV290写1请求复位");
+        m_recorder->addRecord(record);
     }
 }
 
@@ -10224,7 +10294,8 @@ void MainWindow::showModbusWriteDisabledToast()
 void MainWindow::showToast(const QString &message,
                            ToastKind kind,
                            int durationMs,
-                           const std::function<void()> &onDismissed)
+                           const std::function<void()> &onDismissed,
+                           const std::function<void()> &onConfirm)
 {
     if (!userPopupsAllowed()) {
         return;
@@ -10289,7 +10360,10 @@ void MainWindow::showToast(const QString &message,
     const int height = qBound(kToastMinHeight, 38 + lineCount * 24, kToastMaxHeight);
     toast->setFixedSize(kToastWidth, height);
 
-    connect(confirmBtn, &QPushButton::clicked, this, [this, toast, onDismissed]() {
+    connect(confirmBtn, &QPushButton::clicked, this, [this, toast, onDismissed, onConfirm]() {
+        if (onConfirm) {
+            onConfirm();
+        }
         dismissToast(toast);
         if (onDismissed) {
             onDismissed();

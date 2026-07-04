@@ -231,8 +231,8 @@ public:
     void showRobotWeightOverloadDialog();
     /** @brief 隐藏重量超载提示窗（150.bit3=0） */
     void hideRobotWeightOverloadDialog();
-    /** @brief 显示主控限位提示窗（102.bit2/bit3=1） */
-    void showRobotLimitReachedDialog(const QString &message);
+    /** @brief 显示主控限位提示窗（AGV 302 bit2/bit3=1） */
+    void showRobotLimitReachedDialog(bool positiveLimit);
     /** @brief 隐藏主控限位提示窗 */
     void hideRobotLimitReachedDialog();
     /** @brief 首页外部按键在速度为0时的提示（Toast） */
@@ -1000,6 +1000,7 @@ private:
     void syncActiveUserPopups();
     QString formatUptimeSeconds(qint64 sec) const;
     bool sendRemoveWarningModbusWrites();
+    void onRobotLimitToastConfirmClicked();
 
 private:
     /** @brief 连接导航与页面切换相关信号 */
@@ -1037,7 +1038,8 @@ private:
     void showToast(const QString &message,
                    ToastKind kind = ToastKind::Info,
                    int durationMs = 0,
-                   const std::function<void()> &onDismissed = nullptr);
+                   const std::function<void()> &onDismissed = nullptr,
+                   const std::function<void()> &onConfirm = nullptr);
     void dismissToast(QWidget *toast);
     void dismissToastByMessage(const QString &message);
     void dismissOperationHintToasts();
@@ -1045,6 +1047,8 @@ private:
     void repositionToastHost();
     void updateToastHostVisibility();
     QString toastStyleSheet(ToastKind kind) const;
+    QString robotLimitAxisLabel(int axisCode) const;
+    QString robotLimitToastMessage(bool positiveLimit) const;
     void hideNonEmergencyPopups();
     
     /** @brief 获取当前页面名称 */

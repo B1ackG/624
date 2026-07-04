@@ -1152,6 +1152,8 @@ private:
     void handleSixAxisExternalKey(int keyNumber, bool pressed);
     /** @brief AGV 501/503/514 轴点动与步进（夹具/拧紧共用） */
     void handleChoiceAxisExternalKey(int keyNumber, bool pressed, int minKey, int maxKey, int axisBase);
+    /** @brief 记录夹具/拧紧页轴点动外部键历史 */
+    void recordChoiceAxisJogExternalKey(int keyNumber, bool pressed, int axis, bool reverseDirection);
     /** @brief 处理 AGV 底盘前进键（page_Agv ○1） */
     void handleAGVKeyAction(int keyNumber, bool pressed);
     void maybeShowZeroSpeedHintForHomePageExternalKey(int keyNumber, bool pressed);
@@ -1167,7 +1169,9 @@ private:
     QString currentSteeringModeText() const;
 
     /** @brief 记录AGV外部按键运动日志 */
-    void appendAgvExternalKeyRecord(int keyNumber, bool pressed);
+    void appendAgvExternalKeyRecord(int keyNumber, bool pressed, const QString &stepValueFromLineEdit = QString());
+    /** @brief 记录六自由度页点动/步进外部键历史 */
+    void recordSixAxisJogExternalKey(int keyNumber, bool pressed);
 
     /** @brief 处理矩阵键动作 */
     void handleMatrixKeyAction(int keyNumber, bool pressed);

@@ -639,6 +639,7 @@ void FeatureSwitchWidget::setupUI()
     sdesc["motion.speed_mode"] = "速度模式";
     sdesc["motion.step_mode"] = "步进/点动";
     sdesc["motion.force_control"] = "力控模式";
+    sdesc["motion.agv_oa_switch"] = "AGV避障开关";
     sdesc["input.matrix_key"] = "矩阵按键";
     sdesc["input.enable_button"] = "使能按钮";
     sdesc["force.big_sensor"] = "大六轴力传感器";

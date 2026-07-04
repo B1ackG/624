@@ -4,6 +4,7 @@
 [ButtonVisibility]
 TBtn_SixAxies=true
 techBtn_resetSixAxies=true
+techBtn_AGV_OA=true
 main_ArcGauge_Status1=true
 main_ArcGauge_Status2=true
 main_ArcGauge_Status3=true

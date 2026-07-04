@@ -340,6 +340,10 @@ const QMap<QString, DefaultModbusBinding> &knownButtonModbusBindings()
             makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("615"), QStringLiteral("1"), QStringLiteral("1"))}),
             makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("615"), QStringLiteral("1"), QStringLiteral("1"))}),
             false}},
+        {QStringLiteral("techBtn_AGV_OA"), {
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("50"), QStringLiteral("13"), QStringLiteral("0"), QStringLiteral("1"))}),
+            makeSpecList({makeModbusSpec(QStringLiteral("AGV"), QStringLiteral("0"), QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("0"))}),
+            true}},
         {QStringLiteral("techBtn_spare_1"), {
             {},
             {},
@@ -2922,14 +2926,16 @@ void MainWindow::onFilterRecords()
             display->appendPlainText(record.toString());
         }
     } else if (filter == "TechSliderEdit操作") {
+        const QString sliderTypeDisplay = MappingConfig::instance()->mapControlType(QStringLiteral("TechSliderEdit"));
         for (const auto &record : records) {
-            if (record.controlType == "TechSliderEdit") {
+            if (record.controlType == QStringLiteral("TechSliderEdit") || record.controlType == sliderTypeDisplay) {
                 display->appendPlainText(record.toString());
             }
         }
     } else if (filter == "TechPushButton操作") {
+        const QString pushTypeDisplay = MappingConfig::instance()->mapControlType(QStringLiteral("TechPushButton"));
         for (const auto &record : records) {
-            if (record.controlType == "TechPushButton") {
+            if (record.controlType == QStringLiteral("TechPushButton") || record.controlType == pushTypeDisplay) {
                 display->appendPlainText(record.toString());
             }
         }
@@ -3968,6 +3974,7 @@ void MainWindow::handleChoiceAxisExternalKey(int keyNumber, bool pressed,
                           << (pressed ? "按下" : "释放")
                           << "501=" << (pressed ? axis : -1)
                           << "514=" << value514;
+    recordChoiceAxisJogExternalKey(keyNumber, pressed, axis, isOddKey);
 }
 
 void MainWindow::handleFixtureExternalKey(int keyNumber, bool pressed)
@@ -4047,6 +4054,7 @@ void MainWindow::handleSixAxisExternalKey(int keyNumber, bool pressed)
             if (sixStepValueEdit) {
                 sixStepValueEdit->clear();
             }
+            recordSixAxisJogExternalKey(keyNumber, false);
             return;
         }
 
@@ -4119,6 +4127,24 @@ void MainWindow::handleSixAxisExternalKey(int keyNumber, bool pressed)
                               << "-> 614=" << axisIndex
                               << "601=" << stepValueInt
                               << "615=1";
+
+        QString axisName;
+        switch (axisIndex) {
+        case 1: axisName = QStringLiteral("RX"); break;
+        case 2: axisName = QStringLiteral("RY"); break;
+        case 3: axisName = QStringLiteral("RZ"); break;
+        case 4: axisName = QStringLiteral("X"); break;
+        case 5: axisName = QStringLiteral("Y"); break;
+        case 6: axisName = QStringLiteral("Z"); break;
+        default: axisName = QStringLiteral("轴%1").arg(axisIndex); break;
+        }
+
+        double currentValue = 0.0;
+        const QString sixAxisGaugeName = QStringLiteral("robot_ArcGauge_SixAxis%1").arg(axisIndex);
+        if (TechArcGauge *gauge = m_arcGauges.value(sixAxisGaugeName, nullptr)) {
+            currentValue = gauge->value();
+        }
+        recordStepMoveAction(axisName, currentValue, QString::number(stepValueInt), true);
         return;
     }
 
@@ -4130,10 +4156,12 @@ void MainWindow::handleSixAxisExternalKey(int keyNumber, bool pressed)
     }
 
     if (!pressed) {
+        recordSixAxisJogExternalKey(keyNumber, false);
         writeToAGVDevice(613, 0, true);
         return;
     }
 
+    recordSixAxisJogExternalKey(keyNumber, true);
     const int groupIndex = (keyNumber + 1) / 2;
     const int signedCommand = (keyNumber % 2 == 1) ? -groupIndex : groupIndex;
     const quint16 encoded = static_cast<quint16>(signedCommand);
@@ -4226,7 +4254,7 @@ void MainWindow::handleAGVKeyAction(int keyNumber, bool pressed)
         writeAGVRegisterBits(0, { qMakePair(4, true) }, QStringLiteral("○1步进按下(1)：寄存器0 bit4=1"));
         writeToAGVDevice(5, stepInt);
         writeAGVRegisterBits(0, { qMakePair(5, true) }, QStringLiteral("○1步进按下(3)：寄存器0 bit5=1"));
-        appendAgvExternalKeyRecord(keyNumber, pressed);
+        appendAgvExternalKeyRecord(keyNumber, pressed, QString::number(stepInt));
         return;
     }
 
@@ -7151,6 +7179,11 @@ void MainWindow::setupCraftPlanControl()
 // AGV避障开关按钮点击槽函数
 void MainWindow::onAGVOABtnClicked()
 {
+    if (!isFeatureEnabled("motion_control", "motion.agv_oa_switch")) {
+        showNotification("AGV避障开关功能已关闭");
+        return;
+    }
+
     if (property("oaSwitchBusy").toBool()) {
         ui->statusBar->showMessage("避障切换进行中，请稍候...", 1500);
         qWarning() << "OA切换请求被忽略：上一条指令仍在确认中";
@@ -7534,7 +7567,7 @@ void MainWindow::handleAGVKey2Action(int keyNumber, bool pressed)
         writeAGVRegisterBits(0, { qMakePair(4, true) }, QStringLiteral("○2步进按下(1)：寄存器0 bit4=1"));
         writeToAGVDevice(5, stepInt);
         writeAGVRegisterBits(0, { qMakePair(5, true) }, QStringLiteral("○2步进按下(3)：寄存器0 bit5=1"));
-        appendAgvExternalKeyRecord(keyNumber, pressed);
+        appendAgvExternalKeyRecord(keyNumber, pressed, QString::number(stepInt));
         return;
     }
 
@@ -7561,7 +7594,28 @@ QString MainWindow::currentSteeringModeText() const
     }
 }
 
-void MainWindow::appendAgvExternalKeyRecord(int keyNumber, bool pressed)
+void MainWindow::recordChoiceAxisJogExternalKey(int keyNumber, bool pressed, int axis, bool reverseDirection)
+{
+    if (!m_recorder) {
+        return;
+    }
+
+    OperationRecord record;
+    record.timestamp = QDateTime::currentDateTime();
+    record.pageName = getCurrentPageName();
+    record.controlName = QString("外部按键○%1").arg(keyNumber);
+    record.controlType = "MatrixKey";
+    record.operation = pressed ? "external_motion_start" : "external_motion_stop";
+    record.oldValue = "";
+    record.newValue = pressed
+                          ? QString("轴%1开始点动，方向%2")
+                                .arg(axis)
+                                .arg(reverseDirection ? "反向" : "正向")
+                          : QString("轴%1点动停止").arg(axis);
+    m_recorder->addRecord(record);
+}
+
+void MainWindow::appendAgvExternalKeyRecord(int keyNumber, bool pressed, const QString &stepValueFromLineEdit)
 {
     if (!m_recorder) {
         return;
@@ -7577,15 +7631,19 @@ void MainWindow::appendAgvExternalKeyRecord(int keyNumber, bool pressed)
     record.controlType = "MatrixKey";
     record.operation = pressed ? "agv_external_motion_start" : "agv_external_motion_end";
     record.oldValue = "";
-    record.newValue = pressed
-                          ? QString("当前模式为%1，设置速度为%2，设置角度为%3，开始运动")
-                                .arg(currentSteeringModeText())
-                                .arg(speedValue, 0, 'f', 0)
-                                .arg(angleValue, 0, 'f', 0)
-                          : QString("运动完成，当前模式为%1，设置速度为%2，设置角度为%3")
-                                .arg(currentSteeringModeText())
-                                .arg(speedValue, 0, 'f', 0)
-                                .arg(angleValue, 0, 'f', 0);
+    QString detail = pressed
+                         ? QString("当前模式为%1，设置速度为%2，设置角度为%3，开始运动")
+                               .arg(currentSteeringModeText())
+                               .arg(speedValue, 0, 'f', 0)
+                               .arg(angleValue, 0, 'f', 0)
+                         : QString("运动完成，当前模式为%1，设置速度为%2，设置角度为%3")
+                               .arg(currentSteeringModeText())
+                               .arg(speedValue, 0, 'f', 0)
+                               .arg(angleValue, 0, 'f', 0);
+    if (pressed && !stepValueFromLineEdit.trimmed().isEmpty()) {
+        detail += QStringLiteral("，步进值为：%1").arg(stepValueFromLineEdit.trimmed());
+    }
+    record.newValue = detail;
     m_recorder->addRecord(record);
 }
 //运动模式选择
@@ -9083,7 +9141,19 @@ void MainWindow::recordStepMoveAction(const QString &jointName, double currentVa
     record.operation = "step_move_start";
     record.oldValue = "";
     QString msg;
-    if (jointName.contains("J1")) {
+    const bool sixAxisRotation = (jointName == "RX" || jointName == "RY" || jointName == "RZ");
+    const bool sixAxisLinear = (jointName == "X" || jointName == "Y" || jointName == "Z");
+    if (sixAxisRotation) {
+        msg = QString("%1当前角度为%2，开始步进%3")
+                  .arg(jointName)
+                  .arg(currentValue, 0, 'f', 3)
+                  .arg(stepValue);
+    } else if (sixAxisLinear) {
+        msg = QString("%1轴当前位置为%2，开始步进%3")
+                  .arg(jointName)
+                  .arg(currentValue, 0, 'f', 3)
+                  .arg(stepValue);
+    } else if (jointName.contains("J1")) {
         msg = QString("悬臂组件当前角度为%1°，开始步进%2°").arg(currentValue, 0, 'f', 1).arg(stepValue);
     } else if (jointName.contains("J2")) {
         msg = QString("升降组件当前高度为%1mm，开始步进%2mm").arg(currentValue, 0, 'f', 1).arg(stepValue);
@@ -9099,10 +9169,17 @@ void MainWindow::recordStepMoveAction(const QString &jointName, double currentVa
                   .arg(currentValue, 0, 'f', 1)
                   .arg(stepValue);
     }
-    record.newValue = msg;
+    if (sixAxisRotation || sixAxisLinear) {
+        record.controlName = msg;
+        record.controlType = "";
+        record.operation = "";
+        record.newValue = "";
+    } else {
+        record.newValue = msg;
+    }
 
     m_recorder->addRecord(record);
-    showNotification(record.newValue.toString());
+    showNotification(msg);
 }
 
 // 记录步进动作结束
@@ -9116,7 +9193,13 @@ void MainWindow::recordStepMoveEnd(const QString &jointName, double currentValue
     record.operation = "step_move_end";
     record.oldValue = "";
     QString msg;
-    if (jointName.contains("J1")) {
+    const bool sixAxisRotation = (jointName == "RX" || jointName == "RY" || jointName == "RZ");
+    const bool sixAxisLinear = (jointName == "X" || jointName == "Y" || jointName == "Z");
+    if (sixAxisRotation) {
+        msg = QString("%1当前角度为%2，步进结束").arg(jointName).arg(currentValue, 0, 'f', 3);
+    } else if (sixAxisLinear) {
+        msg = QString("%1轴当前位置为%2，步进结束").arg(jointName).arg(currentValue, 0, 'f', 3);
+    } else if (jointName.contains("J1")) {
         msg = QString("悬臂组件当前角度为%1°，步进结束").arg(currentValue, 0, 'f', 1);
     } else if (jointName.contains("J2")) {
         msg = QString("升降组件当前高度为%1mm，步进结束").arg(currentValue, 0, 'f', 1);
@@ -9131,10 +9214,65 @@ void MainWindow::recordStepMoveEnd(const QString &jointName, double currentValue
                            jointName.contains("高度") ? "高度" : "长度")
                   .arg(currentValue, 0, 'f', 1);
     }
-    record.newValue = msg;
+    if (sixAxisRotation || sixAxisLinear) {
+        record.controlName = msg;
+        record.controlType = "";
+        record.operation = "";
+        record.newValue = "";
+    } else {
+        record.newValue = msg;
+    }
 
     m_recorder->addRecord(record);
-    showNotification(record.newValue.toString());
+    showNotification(msg);
+}
+
+void MainWindow::recordSixAxisJogExternalKey(int keyNumber, bool pressed)
+{
+    if (!m_recorder || keyNumber < 1 || keyNumber > 12) {
+        return;
+    }
+
+    const int axisIndex = (keyNumber + 1) / 2;
+    QString axisName;
+    switch (axisIndex) {
+    case 1: axisName = QStringLiteral("RX"); break;
+    case 2: axisName = QStringLiteral("RY"); break;
+    case 3: axisName = QStringLiteral("RZ"); break;
+    case 4: axisName = QStringLiteral("X"); break;
+    case 5: axisName = QStringLiteral("Y"); break;
+    case 6: axisName = QStringLiteral("Z"); break;
+    default: return;
+    }
+
+    double currentValue = 0.0;
+    const QString sixAxisGaugeName = QStringLiteral("robot_ArcGauge_SixAxis%1").arg(axisIndex);
+    if (TechArcGauge *gauge = m_arcGauges.value(sixAxisGaugeName, nullptr)) {
+        currentValue = gauge->value();
+    }
+
+    const bool rotationAxis = (axisIndex <= 3);
+    QString msg;
+    if (pressed) {
+        msg = rotationAxis
+                  ? QStringLiteral("%1当前角度为%2，开始运动").arg(axisName).arg(currentValue, 0, 'f', 3)
+                  : QStringLiteral("%1轴当前位置为%2，开始运动").arg(axisName).arg(currentValue, 0, 'f', 3);
+    } else {
+        msg = rotationAxis
+                  ? QStringLiteral("%1当前角度为%2，运动停止").arg(axisName).arg(currentValue, 0, 'f', 3)
+                  : QStringLiteral("%1轴当前位置为%2，运动停止").arg(axisName).arg(currentValue, 0, 'f', 3);
+    }
+
+    OperationRecord record;
+    record.timestamp = QDateTime::currentDateTime();
+    record.pageName = getCurrentPageName();
+    record.controlName = msg;
+    record.controlType = QString();
+    record.operation = QString();
+    record.oldValue = QString();
+    record.newValue = QString();
+    m_recorder->addRecord(record);
+    showNotification(msg);
 }
 
 

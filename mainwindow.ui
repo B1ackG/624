@@ -695,7 +695,7 @@ QGroupBox#groupBox_4::title { color: #ffd0d0; background: rgba(56, 16, 16, 0.92)
        <string notr="true">background-color:</string>
       </property>
       <property name="currentIndex">
-       <number>3</number>
+       <number>4</number>
       </property>
       <widget class="QWidget" name="page_Robot">
        <widget class="TechZonePanel" name="techZone_RobotControl" native="true">
@@ -1736,6 +1736,19 @@ font: 800 italic 11pt &quot;Ubuntu Sans&quot;;</string>
         </layout>
         <zorder>widget_StepValueInput</zorder>
         <zorder>label_StepValue</zorder>
+       </widget>
+       <widget class="TechPushButton" name="techBtn_AGV_OA">
+        <property name="geometry">
+         <rect>
+          <x>850</x>
+          <y>340</y>
+          <width>151</width>
+          <height>51</height>
+         </rect>
+        </property>
+        <property name="text">
+         <string>避障开启</string>
+        </property>
        </widget>
       </widget>
       <widget class="QWidget" name="page_Craft">

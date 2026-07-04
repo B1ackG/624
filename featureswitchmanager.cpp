@@ -88,6 +88,7 @@ void FeatureSwitchManager::initializeFeatureSets()
         "motion.speed_mode",
         "motion.step_mode",
         "motion.force_control",
+        "motion.agv_oa_switch",
 
         "input.matrix_key",
         "input.enable_button",

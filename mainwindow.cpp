@@ -6064,6 +6064,7 @@ void MainWindow::onAGVModbusConnected()
             m_agvModbusManager->readMultipleRegisters(51, 1);
             m_agvModbusManager->readMultipleRegisters(153, 2);
             m_agvModbusManager->readMultipleRegisters(73, 12);
+            m_agvModbusManager->readMultipleRegisters(150, 1);
             m_agvModbusManager->readMultipleRegisters(200, 1);
             m_agvModbusManager->readMultipleRegisters(302, 1);
             m_agvModbusManager->readMultipleRegisters(350, 88);

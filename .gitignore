@@ -61,3 +61,7 @@ monitor_logs/
 patch.txt
 qmlcache_loader.cpp
 res_qmlcache.qrc
+
+# Added by Assistant staging review
+*.example
+*.md

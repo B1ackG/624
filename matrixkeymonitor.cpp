@@ -1,8 +1,13 @@
 #include "matrixkeymonitor.h"
-#include <fcntl.h>
-#include <unistd.h>
 #include <QDebug>
 #include <QCoreApplication>
+
+#ifdef Q_OS_LINUX
+#include <fcntl.h>
+#include <unistd.h>
+#include <cerrno>
+#include <cstring>
+#endif
 
 MatrixKeyMonitor::MatrixKeyMonitor(const QString &device, QObject *parent)
     : QObject(parent)
@@ -33,6 +38,12 @@ bool MatrixKeyMonitor::startMonitoring()
         return true;
     }
 
+#ifndef Q_OS_LINUX
+    const QString error = QStringLiteral("当前平台不支持 Linux input 设备: %1").arg(m_devicePath);
+    qWarning() << error;
+    emit errorOccurred(error);
+    return false;
+#else
     // 打开输入设备（非阻塞模式）
     m_fd = open(m_devicePath.toLocal8Bit().constData(), O_RDONLY | O_NONBLOCK);
     if (m_fd < 0) {
@@ -60,6 +71,7 @@ bool MatrixKeyMonitor::startMonitoring()
     emit statusChanged(true);
 
     return true;
+#endif
 }
 
 void MatrixKeyMonitor::stopMonitoring()
@@ -85,10 +97,14 @@ void MatrixKeyMonitor::stopMonitoring()
     }
 
     // 关闭文件描述符
+#ifdef Q_OS_LINUX
     if (m_fd >= 0) {
         close(m_fd);
         m_fd = -1;
     }
+#else
+    m_fd = -1;
+#endif
 
     m_lastKeyState.clear();
 
@@ -99,6 +115,9 @@ void MatrixKeyMonitor::stopMonitoring()
 void MatrixKeyMonitor::onSocketActivated(int socket)
 {
     // 这个槽函数会在工作线程中执行
+#ifndef Q_OS_LINUX
+    Q_UNUSED(socket);
+#else
     struct input_event ev;
 
     // 读取所有可用的事件
@@ -144,6 +163,7 @@ void MatrixKeyMonitor::onSocketActivated(int socket)
             }
         }
     }
+#endif
 }
 
 int MatrixKeyMonitor::mapKeyCodeToButtonNumber(int keyCode)

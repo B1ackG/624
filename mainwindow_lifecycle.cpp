@@ -8,7 +8,9 @@
 #include <QMovie>
 #include <QQuickWidget>
 #include <QQmlContext>
+#ifdef Q_OS_LINUX
 #include <unistd.h>
+#endif
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -131,7 +133,9 @@ MainWindow::~MainWindow()
     }
 
     if (m_enableButtonFd >= 0) {
+#ifdef Q_OS_LINUX
         ::close(m_enableButtonFd);
+#endif
         m_enableButtonFd = -1;
         qDebug() << "使能按钮设备已关闭";
     }

@@ -17,7 +17,9 @@
 #include <QObject>
 #include <QSocketNotifier>
 #include <QMutex>
+#ifdef Q_OS_LINUX
 #include <linux/input.h>
+#endif
 #include <QTimer>
 #include <QEventLoop>
 #include <QHash>

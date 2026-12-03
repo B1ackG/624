@@ -41,10 +41,12 @@ Q_LOGGING_CATEGORY(lcMainWindow, "app.mainwindow")
 #include <QResizeEvent>
 #include <QLabel>
 #include <QtMath>
+#ifdef Q_OS_LINUX
 #include <fcntl.h>
 #include <unistd.h>
 #include <cerrno>
 #include <cstring>
+#endif
 #include <QSocketNotifier>
 
 namespace {
@@ -4323,6 +4325,10 @@ void MainWindow::setupKeyManager()
         return;
     }
 
+#ifndef Q_OS_LINUX
+    qCDebug(lcMainWindow) << "当前平台不支持 /dev/input/event0，跳过矩阵键盘管理器";
+    return;
+#else
     qCDebug(lcMainWindow) << "=== 设置键盘管理器 ===";
     qCDebug(lcMainWindow) << "当前线程:" << QThread::currentThread();
 
@@ -4357,6 +4363,7 @@ void MainWindow::setupKeyManager()
     }
 
     // 删除对 setupThreadMonitorUI() 和 updateThreadStatus() 的调用
+#endif
 }
 
 //modbus TCP
@@ -6381,6 +6388,10 @@ void MainWindow::setupEnableButton()
         return;
     }
 
+#ifndef Q_OS_LINUX
+    qCDebug(lcMainWindow) << "当前平台不支持 /dev/buttonstop，跳过使能按钮初始化";
+    return;
+#else
     if (m_enableButtonThread && m_enableButtonThread->isRunning()) {
         qCDebug(lcMainWindow) << "使能按钮监控线程已在运行，跳过重复初始化";
         return;
@@ -6433,6 +6444,7 @@ void MainWindow::setupEnableButton()
 
     qCDebug(lcMainWindow) << "使能按钮监控线程已启动";
     ui->statusBar->showMessage("使能按钮监控已启动", 3000);
+#endif
 }
 
 void MainWindow::syncAGVParkingStateFromRegister51(quint16 value)
@@ -6495,6 +6507,9 @@ void MainWindow::pollEnableButton()
         return;
     }
 
+#ifndef Q_OS_LINUX
+    return;
+#else
     char data[8];
     ssize_t bytesRead = read(m_enableButtonFd, data, sizeof(data));
 
@@ -6559,11 +6574,15 @@ void MainWindow::pollEnableButton()
         record.newValue = enabled;
         m_recorder->addRecord(record);
     }
+#endif
 }
 
 
 void MainWindow::onEnableButtonActivated(int socket)
 {
+#ifndef Q_OS_LINUX
+    Q_UNUSED(socket);
+#else
     qCDebug(lcMainWindow) << "=== 使能按钮读取触发 ===";
 
     char data[8] = {0};
@@ -6629,6 +6648,7 @@ void MainWindow::onEnableButtonActivated(int socket)
     } else {
         qCDebug(lcMainWindow) << "状态未变化，忽略";
     }
+#endif
 }
 
 

@@ -1,6 +1,9 @@
 #include "enablebuttonworker.h"
+#ifdef Q_OS_LINUX
 #include <unistd.h>
+#include <cerrno>
 #include <cstring>
+#endif
 #include <QDebug>
 #include <QTimer>
 
@@ -49,6 +52,9 @@ void EnableButtonWorker::stopPolling()
 void EnableButtonWorker::poll()
 {
     if (!m_running) return;
+#ifndef Q_OS_LINUX
+    Q_UNUSED(m_fd);
+#else
     int socket = m_fd;
 
     // 读取设备数据
@@ -81,4 +87,5 @@ void EnableButtonWorker::poll()
             emit errorOccurred(error);
         }
     }
+#endif
 }

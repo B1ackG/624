@@ -1,5 +1,8 @@
 // file name: agvmodbusmanager.cpp
 #include "agvmodbusmanager.h"
+#ifdef MODBUS_STATIC_BACKEND
+#include "modbus_backend.h"
+#endif
 #include <QDebug>
 #include <QDateTime>
 #include <QCoreApplication>
@@ -162,6 +165,26 @@ bool AGVModbusManager::ensureDynamicBackendLoaded()
     }
     m_dynamicBackendLoadAttempted = true;
 
+#ifdef MODBUS_STATIC_BACKEND
+    m_backendCreate = &modbus_backend_create;
+    m_backendDestroy = &modbus_backend_destroy;
+    m_backendConnect = &modbus_backend_connect;
+    m_backendDisconnect = &modbus_backend_disconnect;
+    m_backendIsConnected = &modbus_backend_is_connected;
+    m_backendReadHolding = &modbus_backend_read_holding_registers;
+    m_backendReadInput = &modbus_backend_read_input_registers;
+    m_backendWriteSingle = &modbus_backend_write_single_register;
+    m_backendWriteMultiple = &modbus_backend_write_multiple_registers;
+    m_dynamicBackendHandle = m_backendCreate ? m_backendCreate() : nullptr;
+    if (!m_dynamicBackendHandle) {
+        m_lastDynamicBackendError = QStringLiteral("AGV静态链接后端初始化失败");
+        qWarning() << m_lastDynamicBackendError;
+        return false;
+    }
+    m_useDynamicBackend = true;
+    qInfo() << "AGV Modbus 静态库后端已启用 (libmodbus.a)";
+    return true;
+#else
     const QStringList candidates = collectBackendCandidates();
     if (candidates.isEmpty()) {
         m_lastDynamicBackendError =
@@ -225,6 +248,7 @@ bool AGVModbusManager::ensureDynamicBackendLoaded()
         }
     }
     return false;
+#endif
 }
 
 void AGVModbusManager::unloadDynamicBackend()

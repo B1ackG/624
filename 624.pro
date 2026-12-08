@@ -93,6 +93,18 @@ else: unix:!android: target.path = /opt/$${TARGET}/bin
 RESOURCES += \
     res.qrc
 
+# Windows：静态链接 D:\180 同源的 MinGW libmodbus.a，主控/AGV 不再依赖 .so/.dll。
+win32 {
+    INCLUDEPATH += $$PWD/third_party/libmodbus-win32/include
+    DEPENDPATH += $$PWD/third_party/libmodbus-win32/include
+    LIBS += $$PWD/third_party/libmodbus-win32/lib/libmodbus.a
+    LIBS += -lws2_32
+    PRE_TARGETDEPS += $$PWD/third_party/libmodbus-win32/lib/libmodbus.a
+    DEFINES += MODBUS_STATIC_BACKEND
+    SOURCES += modbus_backend_c.cpp
+    HEADERS += modbus_backend.h
+}
+
 # --- 构建路径优化：解决 UI/MOC 文件不更新问题 ---
 # 将生成的 UI 头文件放在源码目录，确保被第一个包含
 UI_DIR = .

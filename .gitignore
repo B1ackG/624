@@ -38,6 +38,8 @@ documents/
 /third_party/libmodbus-aarch64/
 /third_party/libmodbus-build/
 /third_party/libmodbus*/
+!/third_party/libmodbus-win32/
+!/third_party/libmodbus-win32/**
 
 # Added from Qt template by Assistant
 *.LOG

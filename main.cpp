@@ -96,6 +96,10 @@ static QString findModbusBackendLibrary()
 
 static void ensureModbusBackendEnv()
 {
+#ifdef Q_OS_WIN
+    // Windows 使用 624.pro 静态链接的 libmodbus.a，不需要再找 .so/.dll
+    return;
+#else
     if (!qEnvironmentVariable("MODBUS_BACKEND_LIB").trimmed().isEmpty()) {
         return;
     }
@@ -112,6 +116,7 @@ static void ensureModbusBackendEnv()
         qputenv("AGV_MODBUS_BACKEND_LIB", backendPath.toLocal8Bit());
     }
     qInfo() << "已自动设置 MODBUS_BACKEND_LIB =" << backendPath;
+#endif
 }
 
 // 检查Modbus连接函数
